@@ -15,7 +15,7 @@ compile() {
   plutil -insert CFBundleVersion -string "$version" "$plist"
   plutil -insert CFBundleExecutable -string Probe "$plist"
   if [[ $type == 'XPC!' ]]; then
-    plutil -insert XPCService -json '{"ServiceType":"Application"}' "$plist"
+    plutil -insert XPCService -json '{"ServiceType":"Application","JoinExistingSession":true}' "$plist"
   fi
   clang -fobjc-arc -mmacosx-version-min=14.0 -framework Security -framework Foundation \
     -Wno-deprecated-declarations -DPIN="\"$pin\"" -DBUILD="\"$version\"" "${@:5}" probe.m -o "$dir/Contents/MacOS/Probe"
