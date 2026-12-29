@@ -181,6 +181,21 @@ Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 Invoke-Control '^Add widgets?\b|^Customize widgets$'
 Invoke-Control '^PixelTunes'
 $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Pin|Connect|Add widget' } | ForEach-Object { Write-Host 'Picker' $_.Current.Name $_.Current.ControlType.ProgrammaticName }
-Save-Shot widget
-if (!(Find-Control 'Connect Spotify')) { throw 'PixelTunes card did not render in the widget picker' }
-Write-Host 'PixelTunes widget discovered with Connect Spotify control'
+function Save-Board($stage) {
+  Save-Window $board "$stage-board"
+  $capture = Start-Process python.exe -ArgumentList @('native/windows/capture-board.py', ('"' + $board.Current.Name + '"'), "captures/$stage.png") -NoNewWindow -PassThru
+  if (!$capture.WaitForExit(12000)) { $capture.Kill() }
+}
+$dialog = Find-Control '^Add widget$'
+Save-Window $dialog 'picker-dialog'
+Save-Board picker
+$pin = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+if (!$pin) { throw 'No pin button for PixelTunes' }
+$pin.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+Start-Sleep 10
+$board = Find-Board
+if (!$board) { Start-Process 'ms-widgets:'; Start-Sleep 10; $board = Find-Board }
+Save-Board pinned
+$board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Spotify|failed|error|Ready|track|unavailable' } | ForEach-Object { Write-Host 'Pinned' $_.Current.Name $_.Current.BoundingRectangle }
+if (!(Find-Control 'Connect Spotify')) { throw 'Missing live Connect Spotify action' }
+Write-Host 'Verified pinned PixelTunes card'
