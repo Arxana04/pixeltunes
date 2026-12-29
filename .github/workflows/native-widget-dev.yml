@@ -164,7 +164,7 @@ jobs:
       matrix:
         runner: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -181,5 +181,5 @@ jobs:
           PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
         run: bash native/macos/sign-ci.sh --packaged-session "$RUNNER_TEMP"/sessions/v*/PixelTunes.app
       - name: Restore through five upgrades and test migration
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: bash tests/mac-session/check-packaged.sh

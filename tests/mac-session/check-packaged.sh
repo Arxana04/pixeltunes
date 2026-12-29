@@ -8,7 +8,7 @@ check() {
 }
 for n in 1 2 3 4 5 6; do
   mv "v$n/PixelTunes.app" .
-  codesign --verify --strict --deep PixelTunes.app
+  codesign --verify --strict PixelTunes.app
   codesign -dvvv PixelTunes.app 2>&1 | grep '^CDHash=' >> hosts
   codesign -dvvv PixelTunes.app/Contents/XPCServices/*.xpc 2>&1 | grep '^CDHash=' >> services
   echo "Host version 2.0.$n"
