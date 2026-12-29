@@ -10,7 +10,8 @@ try {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
-  isMenuBarApp: false,
+  nativePlatform: ipcRenderer.sendSync('native:platform'),
+  isMenuBarApp: new URLSearchParams(location.search).get('view') === 'menubar',
   minimize: () => ipcRenderer.send('window:minimize'),
   close: () => ipcRenderer.send('window:close'),
   toggleAlwaysOnTop: () => ipcRenderer.invoke('window:toggle-always-on-top'),
@@ -29,10 +30,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('window:layout-changed', handler);
     return () => ipcRenderer.removeListener('window:layout-changed', handler);
   },
-  setPlaybackInfo: (info) => ipcRenderer.send('tray:set-playback-info', info),
+  playbackReady: () => ipcRenderer.send('playback:ready'),
   broadcastPlaybackState: (state) => ipcRenderer.send('playback:broadcast-state', state),
   onPlaybackStateSync: (callback) => {
-    const handler = (_event, state) => callback(state);
+    let last = -1;
+    const handler = (_event, state, revision) => {
+      if (!Number.isSafeInteger(revision) || revision <= last) return;
+      last = revision;
+      callback(state);
+    };
     ipcRenderer.on('playback:state-sync', handler);
     return () => ipcRenderer.removeListener('playback:state-sync', handler);
   },
@@ -44,10 +50,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   showPlayer: () => ipcRenderer.send('window:show-player'),
   setPopoverHeight: (height) => ipcRenderer.send('popover:set-height', height),
-  hidePopover: () => ipcRenderer.send('popover:hide'),
+  hidePopover: escape => ipcRenderer.send('popover:hide', escape),
+  popupInteraction: (kind, active) => ipcRenderer.send('popover:interaction', kind, active),
   // Spotify PKCE Auth (Keychain Secured - No Client Secret)
   authLogin: (clientId, presentation) => ipcRenderer.invoke('auth:login', clientId, presentation),
-  authRefresh: () => ipcRenderer.invoke('auth:refresh'),
+  authRefresh: (rejectedToken) => ipcRenderer.invoke('auth:refresh', rejectedToken),
   authLogout: () => ipcRenderer.invoke('auth:logout'),
   authHasSession: () => ipcRenderer.invoke('auth:has-session'),
   onAuthTokenUpdated: (callback) => {

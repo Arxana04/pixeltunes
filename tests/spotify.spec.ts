@@ -134,7 +134,7 @@ test('Spotify artwork links to the track and a failed image falls back to genera
       device, progress_ms: 0, is_playing: false, repeat_state: 'off', shuffle_state: false },
   }));
   await page.getByTitle('Menu / Settings').click();
-  await page.getByRole('button', { name: /spotify art/i }).click();
+  await expect(page.getByRole('button', { name: /spotify art/i })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   const image = page.getByRole('img', { name: 'Cover art for Test Track' });
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(40);

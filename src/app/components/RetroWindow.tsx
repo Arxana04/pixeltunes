@@ -98,7 +98,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setDigitalTime(getFormattedDigitalTime());
+      if (!document.hidden) setDigitalTime(getFormattedDigitalTime());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -391,21 +391,30 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     return () => window.removeEventListener('keydown', keydown);
   }, []);
 
+  const [artwork, setArtwork] = useState('');
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    const capture = (event: Event) => setArtwork((event as CustomEvent<string>).detail);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    window.addEventListener('native-art', capture);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+      window.removeEventListener('native-art', capture);
+    };
+  }, []);
+  useEffect(() => setArtwork(''), [currentTitle, currentArtist, artMode]);
+  const restricted = Boolean(spotifyPlayback?.device?.is_restricted);
   // Synchronize playback info with macOS menu bar tray item & MenuBar popover
   useEffect(() => {
     const cleanTitle = currentTitle === 'NOTHING PLAYING' ? '' : currentTitle;
     const cleanArtist = currentArtist.startsWith('PRESS PLAY') ? '' : currentArtist;
 
-    if (window.electronAPI?.setPlaybackInfo) {
-      window.electronAPI.setPlaybackInfo({
-        title: cleanTitle,
-        artist: cleanArtist,
-        isPlaying,
-      });
-    }
-
     if (window.electronAPI?.broadcastPlaybackState) {
       window.electronAPI.broadcastPlaybackState({
+        themeId: theme.id, artwork, offline, restricted, hasTrack: Boolean(cleanTitle),
         title: cleanTitle || 'PixelTunes',
         artist: cleanArtist || 'Ready to Play',
         album: currentAlbum || '',
@@ -419,22 +428,28 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
         isSpotifyConnected,
       });
     }
-  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected]);
+  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected, theme.id, artwork, offline, restricted]);
 
   // Handle media actions triggered from macOS menu bar popover or tray context menu
   useEffect(() => {
-    return window.electronAPI?.onPlaybackAction?.((action, payload) => {
-      if (action === 'toggle') handleTogglePlay();
+    const unsubscribe = window.electronAPI?.onPlaybackAction?.((action, payload) => {
+      if (action === 'connect') {
+        if (layoutMode === 'capsule') onLayoutModeChange?.('classic');
+        onOpenSpotifyModal();
+      } else if (action === 'toggle') handleTogglePlay();
       else if (action === 'next') handleNext();
       else if (action === 'previous') handlePrev();
       else if (action === 'seek' && typeof payload?.positionMs === 'number') void seekTo(payload.positionMs);
       else if (action === 'volume' && typeof payload?.volumePercent === 'number') {
         void handleVolumeChange(payload.volumePercent);
       } else if (action === 'open-settings') {
+        if (layoutMode === 'capsule') onLayoutModeChange?.('classic');
         onOpenSettingsModal(null as any);
       }
     });
-  }, [handleTogglePlay, handleNext, handlePrev, seekTo, handleVolumeChange, onOpenSettingsModal]);
+    return unsubscribe;
+  }, [handleTogglePlay, handleNext, handlePrev, seekTo, handleVolumeChange, onOpenSpotifyModal, onOpenSettingsModal, layoutMode, onLayoutModeChange]);
+  useEffect(() => { window.electronAPI?.playbackReady?.(); }, []);
 
   // Calculate progress percent
   const progressPercent = durationMs > 0 ? Math.max(0, Math.min(100, (progressMs / durationMs) * 100)) : 0;

@@ -1,4 +1,4 @@
-import { getAccessToken, refresh } from './spotifyAuth';
+import { getAccessToken, refresh, requestScopeUpgrade } from './spotifyAuth';
 import { SpotifyPlaybackState, SpotifyDevice, SpotifyPlaylist, SpotifyTrack } from '../../types/spotify';
 import {
   isAutoLaunchEnabled,
@@ -42,8 +42,15 @@ export async function spotifyRequest(
 
   let response = await send(token);
   if (response.status === 401) {
-    const freshToken = await refresh();
+    const freshToken = await refresh(token);
     if (freshToken) response = await send(freshToken);
+  }
+
+  if (response.status === 403 && /insufficient_scope/i.test(response.headers.get('WWW-Authenticate') || '')) {
+    if (url.pathname === '/v1/me/tracks') requestScopeUpgrade(['user-library-read']);
+    if (url.pathname === '/v1/me/playlists' || url.pathname.startsWith('/v1/playlists/')) {
+      requestScopeUpgrade(['playlist-read-private', 'playlist-read-collaborative']);
+    }
   }
 
   if (response.status === 429) {

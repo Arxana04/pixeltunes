@@ -35,9 +35,9 @@ let isQuitting = false;
 let isAlwaysOnTop = true;
 let playerScale = 'standard';
 let playerLayoutMode = 'classic';
-let currentAspectRatio = 720 / 410;
+
 let persistentAuthServer = null;
-let isTogglingPopover = false;
+
 let showInDock = false;
 let currentPlaybackState = null;
 
@@ -61,6 +61,15 @@ let pendingLogin = null;
 let sessionVersion = 0;
 let activeRefresh = null;
 let savedSession = null;
+let currentAccess = null;
+let retryAfter = 0;
+let saveRetry;
+
+function cacheAccess(data) {
+  const lifetime = data.expires_in || 3600;
+  currentAccess = { token: data.access_token, scope: data.scope, expires: Date.now() + lifetime * 1000 };
+  retryAfter = 0;
+}
 let lastClientId = SPOTIFY_CLIENT_ID;
 
 function getSpotifyClientIdPath() {
@@ -86,15 +95,20 @@ async function saveRefreshToken(session, version) {
   savedSession = session;
   rememberSpotifyClientId(session.clientId);
   try {
-    if (!await safeStorage.isAsyncEncryptionAvailable()) return;
+    if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Storage unavailable');
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return;
     const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(session));
-    if (version === sessionVersion && (savedSession === session || savedSession?.refreshToken === session.refreshToken)) {
+    if (version === sessionVersion && savedSession === session) {
       const tokenPath = getSecureTokenPath();
       fs.writeFileSync(`${tokenPath}.tmp`, encrypted, { mode: 0o600 });
       fs.renameSync(`${tokenPath}.tmp`, tokenPath);
     }
   } catch {
+    if (version !== sessionVersion || savedSession !== session) return;
+    clearTimeout(saveRetry);
+    saveRetry = setTimeout(() => {
+      if (savedSession === session) void saveRefreshToken(session, version);
+    }, 15000);
     console.warn('[Spotify] Secure token storage is unavailable. This session is in memory.');
   }
 }
@@ -104,24 +118,28 @@ async function loadRefreshToken() {
   if (savedSession) return savedSession;
   try {
     const buffer = fs.readFileSync(getSecureTokenPath());
-    if (!await safeStorage.isAsyncEncryptionAvailable()) return null;
+    if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Storage unavailable');
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return null;
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(buffer);
     if (!result || version !== sessionVersion) return null;
     // Older releases encrypted the token by itself.
-    const session = result.startsWith('{') ? JSON.parse(result) : { refreshToken: result, clientId: SPOTIFY_CLIENT_ID };
+    const session = result.startsWith('{') ? JSON.parse(result) : { refreshToken: result, clientId: lastClientId };
     if (typeof session.refreshToken !== 'string' || !/^[a-f0-9]{32}$/i.test(session.clientId)) return null;
     savedSession = session;
     rememberSpotifyClientId(session.clientId);
-    if (shouldReEncrypt) void saveRefreshToken(session, version);
+    if (shouldReEncrypt) await saveRefreshToken(session, version);
     return session;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
 }
 
 function clearSession() {
   sessionVersion++;
+  currentAccess = null;
+  retryAfter = 0;
+  clearTimeout(saveRetry);
   pendingLogin = null;
   savedSession = null;
   const tokenPath = getSecureTokenPath();
@@ -135,11 +153,21 @@ async function requestToken(params, clientId) {
     body: new URLSearchParams({ client_id: clientId, ...params }),
     signal: AbortSignal.timeout(10000),
   });
+  if (response.status === 429) {
+    return { error: 'rate_limited', delay: Math.max(1, Number(response.headers.get('Retry-After')) || 5) * 1000 };
+  }
+  if (response.status >= 500) return { error: 'temporarily_unavailable' };
   const data = await response.json();
   return response.ok ? data : { error: data.error || 'token_request_failed' };
 }
 
-function performPkceTokenRefresh() {
+function performPkceTokenRefresh(rejectedToken) {
+  if (pendingLogin?.exchanging) return { error: 'session_changed' };
+  if (currentAccess && currentAccess.token === rejectedToken) currentAccess = null;
+  if (currentAccess && currentAccess.expires > Date.now() + 60000) {
+    return { access_token: currentAccess.token, scope: currentAccess.scope, expires_in: Math.floor((currentAccess.expires - Date.now()) / 1000) };
+  }
+  if (Date.now() < retryAfter) return { error: 'temporarily_unavailable' };
   const version = sessionVersion;
   if (activeRefresh?.version === version) return activeRefresh.promise;
   const promise = (async () => {
@@ -154,10 +182,16 @@ function performPkceTokenRefresh() {
         clearSession();
         return data;
       }
-      if (data.refresh_token) void saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
+      if (!data.access_token) {
+        retryAfter = Date.now() + (data.delay || 5000);
+        return { error: data.error || 'token_request_failed' };
+      }
+      if (data.refresh_token) await saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
       if (version !== sessionVersion) return { error: 'session_changed' };
-      return { access_token: data.access_token, expires_in: data.expires_in, error: data.error };
+      cacheAccess(data);
+      return { access_token: data.access_token, scope: data.scope, expires_in: data.expires_in, error: data.error };
     } catch {
+      if (version === sessionVersion) retryAfter = Date.now() + 5000;
       return { error: 'network_error' };
     } finally {
       if (activeRefresh?.version === version) activeRefresh = null;
@@ -169,53 +203,19 @@ function performPkceTokenRefresh() {
 
 function launchSpotifyInBackground(callback) {
   const cb = typeof callback === 'function' ? callback : () => { };
+  if (process.env.PIXELTUNES_SKIP_SPOTIFY_LAUNCH === '1') return cb(false);
   const { exec, execFile, spawn } = require('child_process');
   if (process.platform === 'darwin') {
-    // 1. Launch Spotify in background if not already open
-    execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], (error) => {
-      cb(!error);
+    // Leave an existing Spotify window alone. Only request a hidden launch once.
+    execFile('/usr/bin/pgrep', ['-x', 'Spotify'], (error) => {
+      if (!error) return cb(true);
+      if (error.code !== 1 || isQuitting) return cb(false);
+      execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], (launchError) => cb(!launchError));
     });
-
-    // 2. Continuous background poller for cold launches:
-    // hides Spotify immediately whenever its process/window appears
-    const hideAppleScript = [
-      'try',
-      '  tell application "System Events"',
-      '    if exists (process "Spotify") then',
-      '      set visible of process "Spotify" to false',
-      '    end if',
-      '  end tell',
-      'end try',
-      'try',
-      '  tell application "Finder"',
-      '    if exists (process "Spotify") then',
-      '      set visible of process "Spotify" to false',
-      '    end if',
-      '  end tell',
-      'end try',
-    ].join('\n');
-
-    let ticks = 0;
-    const maxTicks = 25; // 25 * 350ms = 8.75s continuous watch
-    const poller = setInterval(() => {
-      ticks++;
-      execFile('/usr/bin/osascript', ['-e', hideAppleScript], () => { });
-      if (ticks >= maxTicks) {
-        clearInterval(poller);
-      }
-    }, 350);
   } else if (process.platform === 'win32') {
     exec('start "" /min "spotify:"', (error) => {
       cb(!error);
     });
-
-    const psMinimize = 'powershell -NoProfile -NonInteractive -Command "$s = Get-Process spotify -ErrorAction SilentlyContinue; if ($s) { (Add-Type \'[DllImport(\\"user32.dll\\")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);\' -Name Win32ShowWindow -PassThru)::ShowWindow($s[0].MainWindowHandle, 2) }"';
-    let ticks = 0;
-    const interval = setInterval(() => {
-      ticks++;
-      exec(psMinimize, () => { });
-      if (ticks >= 16) clearInterval(interval);
-    }, 500);
   } else if (process.platform === 'linux') {
     const child = spawn('spotify', ['--minimized'], { detached: true, stdio: 'ignore' });
     child.once('error', () => cb(false));
@@ -257,6 +257,7 @@ function redirectSpotifyResult(res, outcome, login) {
 }
 
 function finishSpotifyAuth(res, outcome, login, payload = {}) {
+  if (pendingLogin === login) pendingLogin = null;
   mainWindow?.webContents.send('auth:token-updated', {
     ...payload,
     error: outcome === 'connected' ? undefined : authResults[outcome].detail,
@@ -314,7 +315,8 @@ function startPersistentAuthServer() {
         return;
       }
 
-      pendingLogin = null;
+      if (login.exchanging) return redirectSpotifyResult(res, 'expired', login);
+      login.exchanging = true;
       const code = params.get('code');
       if (!code || params.has('error')) {
         finishSpotifyAuth(res, 'cancelled', login);
@@ -332,7 +334,7 @@ function startPersistentAuthServer() {
           redirectSpotifyResult(res, 'expired', login);
           return;
         }
-        if (!data.access_token) {
+        if (!data.access_token || !data.refresh_token) {
           finishSpotifyAuth(res, 'unavailable', login);
           return;
         }
@@ -351,16 +353,10 @@ function startPersistentAuthServer() {
         }
 
         const version = ++sessionVersion;
-        savedSession = null;
-        rememberSpotifyClientId(login.clientId);
-        try { fs.rmSync(getSecureTokenPath(), { force: true }); } catch {
-          console.warn('[Spotify] Could not replace the previous saved session.');
-        }
-        if (data.refresh_token) {
-          // Keychain may wait for macOS approval. Keep the new session usable in memory meanwhile.
-          void saveRefreshToken({ clientId: login.clientId, refreshToken: data.refresh_token }, version);
-        }
-        finishSpotifyAuth(res, 'connected', login, { access_token: data.access_token, expires_in: data.expires_in || 3600 });
+        await saveRefreshToken({ clientId: login.clientId, refreshToken: data.refresh_token }, version);
+        if (version !== sessionVersion) return redirectSpotifyResult(res, 'expired', login);
+        cacheAccess(data);
+        finishSpotifyAuth(res, 'connected', login, { access_token: data.access_token, scope: data.scope, expires_in: data.expires_in || 3600 });
       } catch {
         if (login.version === sessionVersion) finishSpotifyAuth(res, 'unavailable', login);
         else redirectSpotifyResult(res, 'expired', login);
@@ -389,19 +385,117 @@ function ensureAuthServerReady() {
 
 let authServerReady;
 
-function createWindow() {
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width: screenWidth } = primaryDisplay.workAreaSize;
+const widget = require('./widget.cjs');
+const { powerMonitor, systemPreferences } = require('electron');
+const layouts = { classic: [480, 273], card: [256, 368], ipod: [230, 405], capsule: [400, 106] };
+const preferences = { visible: !isMac, pinned: false, showTitle: false, bounds: {} };
+let saveTimer, displayTimer, moveTimer, popupRecovery, playerRecovery;
+let suspended = false;
+function suspendWindows() { suspended = true; }
+function resumeWindows() { suspended = false; scheduleRecovery(); }
+function canRestore() {
+  return !isQuitting && !suspended && !(isMac && app.isHidden());
+}
+let geometryKey;
+let controllerReady = false;
+const queuedActions = [];
+let revision = 0;
+let popupReady = false;
+let popupHeight = 106;
+let popupWidth = 400;
 
+function preferencePath() { return path.join(app.getPath('userData'), 'widget.json'); }
+function restorePreferences() {
+  try {
+    const data = JSON.parse(fs.readFileSync(preferencePath(), 'utf8'));
+    for (const key of isMac ? ['visible', 'showTitle'] : ['visible', 'pinned']) {
+      if (typeof data[key] === 'boolean') preferences[key] = data[key];
+    }
+    if (typeof data.top === 'boolean') isAlwaysOnTop = data.top;
+    for (const [key, r] of Object.entries(data.bounds || {})) {
+      if (widget.rect(r) && r.width <= 8192 && r.height <= 8192 && /^[a-z]+-[a-z]+$/.test(key)) preferences.bounds[key] = r;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Could not read widget preferences');
+  }
+}
+function savePreferences() {
+  clearTimeout(saveTimer);
+  const file = preferencePath();
+  try {
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ ...preferences, top: isAlwaysOnTop }), { mode: 0o600 });
+    fs.renameSync(file + '.tmp', file);
+  } catch { console.warn('Could not save widget preferences'); }
+}
+function rememberWindow() {
+  if (isQuitting) return;
+  if (geometryKey && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
+    preferences.bounds[geometryKey] = mainWindow.getBounds();
+  }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(savePreferences, 250);
+}
+function applyLevel() {
+  if (!mainWindow) return;
+  mainWindow.setAlwaysOnTop(isAlwaysOnTop, isAlwaysOnTop ? 'floating' : 'normal');
+  if (isMac) mainWindow.setVisibleOnAllWorkspaces(isAlwaysOnTop, {
+    visibleOnFullScreen: isAlwaysOnTop, skipTransformProcessType: true,
+  });
+}
+function resizePlayer(width, height, dock = false) {
+  if (!mainWindow) return;
+  const current = mainWindow.getBounds();
+  const anchor = dock && trayAnchor();
+  const area = screen.getDisplayMatching(anchor || current).workArea;
+  const [minW, minH] = layouts[playerLayoutMode];
+  mainWindow.setMinimumSize(Math.min(minW, area.width), Math.min(minH, area.height));
+  const size = { width: Math.max(minW, width), height: Math.max(minH, height) };
+  const target = anchor ? widget.place(anchor, size, area) : widget.fit({ ...current, ...size }, area);
+  if (Object.keys(target).some(k => current[k] !== target[k])) mainWindow.setBounds(target);
+  rememberWindow();
+}
+// A temporary popup masks the player without changing its saved visibility.
+function popupActive() {
+  return !['HIDDEN', 'OPENING'].includes(popup.state());
+}
+function restorePlayerIfNeeded() {
+  if (preferences.visible && !popupActive() && canRestore() && mainWindow &&
+      !mainWindow.isDestroyed() && !mainWindow.isMinimized() && !mainWindow.isVisible()) {
+    mainWindow.showInactive();
+  }
+}
+function recoverWindows() {
+  if (isQuitting || suspended) return;
+  if (!tray || tray.isDestroyed()) createMenuBar();
+  updateTrayDisplay();
+  if (mainWindow && !mainWindow.isMinimized()) {
+    const b = mainWindow.getBounds();
+    resizePlayer(b.width, b.height);
+    applyLevel();
+    restorePlayerIfNeeded();
+  }
+  if (popoverWindow?.isVisible()) positionPopover();
+  if (popup.pinned() && !popoverWindow?.isVisible()) showPopover();
+  else popup.check();
+}
+function scheduleRecovery() {
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(recoverWindows, 300);
+}
+
+function createWindow() {
+  geometryKey = undefined;
+  const { workArea } = screen.getPrimaryDisplay();
   mainWindow = new BrowserWindow({
     width: 480,
     height: 273,
     minWidth: 480,
     minHeight: 273,
-    x: Math.round(screenWidth - 500),
-    y: 80,
+    x: workArea.x + Math.max(0, workArea.width - 500),
+    y: workArea.y + 40,
     show: false,
     frame: false,
+    acceptFirstMouse: true,
     transparent: true,
     hasShadow: false,
     // The renderer draws its own rounded frame; OS corner masking would
@@ -422,12 +516,44 @@ function createWindow() {
     },
   });
 
-  if (process.platform === 'darwin') {
-    applyDockIcon();
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    if (isAlwaysOnTop) {
-      mainWindow.setAlwaysOnTop(true, 'floating', 1);
-    }
+  applyLevel();
+  mainWindow.webContents.on('did-start-loading', () => {
+    controllerReady = false;
+    currentPlaybackState = null;
+    revision++;
+    sendSnapshot();
+  });
+  mainWindow.webContents.on('render-process-gone', () => {
+    controllerReady = false;
+    currentPlaybackState = null;
+    revision++;
+    sendSnapshot();
+    if (!isQuitting) mainWindow.reload();
+  });
+  mainWindow.on('resize', rememberWindow);
+  mainWindow.on('hide', () => {
+    if (isQuitting || !preferences.visible || popupActive()) return;
+    clearTimeout(playerRecovery);
+    playerRecovery = setTimeout(restorePlayerIfNeeded, 100);
+  });
+  mainWindow.on('move', () => {
+    rememberWindow();
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isMinimized() || isQuitting) return;
+      const b = mainWindow.getBounds();
+      const a = screen.getDisplayMatching(b).workArea;
+      const overlap = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x);
+      if (overlap < 80 || b.y < a.y || b.y > a.y + a.height - 40) resizePlayer(b.width, b.height);
+    }, 500);
+  });
+  for (const event of ['minimize', 'restore']) {
+    mainWindow.on(event, () => {
+      if (isQuitting) return;
+      if (event === 'restore' && popupActive()) popup.close();
+      preferences.visible = event === 'restore';
+      rememberWindow();
+    });
   }
 
   const distHtmlPath = path.join(__dirname, '../dist/index.html');
@@ -484,57 +610,33 @@ function createWindow() {
   mainWindow.on('close', (event) => {
     if (tray && !isQuitting) {
       event.preventDefault();
-      mainWindow.hide();
+      hidePlayer();
     }
-  });
-
-  mainWindow.on('restore', () => {
-    mainWindow.show();
-    mainWindow.focus();
   });
 
   mainWindow.on('closed', () => {
+    controllerReady = false;
     mainWindow = null;
+    if (!isQuitting && tray) {
+      createWindow();
+      restorePlayerIfNeeded();
+    }
   });
 }
 
-function showPlayer(fromTray = false) {
-  if (isMac && (!tray || tray.isDestroyed())) {
-    createMenuBar();
-  }
+function hidePlayer() {
+  preferences.visible = false;
+  rememberWindow();
+  mainWindow?.hide();
+}
+
+function showPlayer() {
+  if (popup.state() !== 'HIDDEN') popup.close();
+  preferences.visible = true;
   if (!mainWindow) createWindow();
   if (mainWindow.isMinimized()) mainWindow.restore();
-
-  // Query tray bounds so menu bar attachments and test harnesses track the active tray instance
-  if (tray && typeof tray.getBounds === 'function') {
-    try { tray.getBounds(); } catch { }
-  }
-
-  // Always spawn/center player at the center of the active display work area
-  const targetDisplay = (screen.getCursorScreenPoint && screen.getDisplayNearestPoint(screen.getCursorScreenPoint()))
-    || screen.getPrimaryDisplay();
-  const { workArea } = targetDisplay;
-  const bounds = mainWindow.getBounds();
-  const x = Math.round(workArea.x + (workArea.width - bounds.width) / 2);
-  const y = Math.round(workArea.y + (workArea.height - bounds.height) / 2);
-  mainWindow.setBounds({
-    x,
-    y,
-    width: bounds.width,
-    height: bounds.height,
-  });
-
-  if (process.platform === 'darwin') {
-    applyDockIcon();
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    if (isAlwaysOnTop) {
-      mainWindow.setAlwaysOnTop(true, 'floating', 1);
-    }
-  }
-
-  mainWindow.show();
-  mainWindow.focus();
-  mainWindow.moveTop();
+  recoverWindows();
+  if (!mainWindow.isVisible()) mainWindow.showInactive();
 }
 
 let currentPlaybackInfo = { title: '', artist: '', isPlaying: false };
@@ -550,20 +652,20 @@ function buildTrayMenu() {
     { type: 'separator' },
     {
       label: currentPlaybackInfo.isPlaying ? '❚❚ Pause' : '▶ Play',
-      click: () => mainWindow?.webContents.send('playback:action', 'toggle'),
+      click: () => forwardAction('toggle'),
     },
     {
       label: '▶▶ Next Track',
-      click: () => mainWindow?.webContents.send('playback:action', 'next'),
+      click: () => forwardAction('next'),
     },
     {
       label: '◀◀ Previous Track',
-      click: () => mainWindow?.webContents.send('playback:action', 'previous'),
+      click: () => forwardAction('previous'),
     },
     { type: 'separator' },
     isPlayerActive
-      ? { label: 'Hide Player', click: () => mainWindow?.hide() }
-      : { label: 'Show Player', click: () => showPlayer(true) },
+      ? { label: 'Hide Player', click: hidePlayer }
+      : { label: 'Show Player', click: () => showPlayer() },
     {
       label: 'Layout Mode',
       submenu: [
@@ -574,7 +676,7 @@ function buildTrayMenu() {
           click: () => {
             playerLayoutMode = 'classic';
             mainWindow?.webContents.send('window:layout-changed', 'classic');
-            showPlayer(true);
+            showPlayer();
           },
         },
         {
@@ -584,7 +686,7 @@ function buildTrayMenu() {
           click: () => {
             playerLayoutMode = 'card';
             mainWindow?.webContents.send('window:layout-changed', 'card');
-            showPlayer(true);
+            showPlayer();
           },
         },
         {
@@ -594,7 +696,7 @@ function buildTrayMenu() {
           click: () => {
             playerLayoutMode = 'ipod';
             mainWindow?.webContents.send('window:layout-changed', 'ipod');
-            showPlayer(true);
+            showPlayer();
           },
         },
         {
@@ -604,7 +706,7 @@ function buildTrayMenu() {
           click: () => {
             playerLayoutMode = 'capsule';
             mainWindow?.webContents.send('window:layout-changed', 'capsule');
-            showPlayer(true);
+            showPlayer();
           },
         },
       ],
@@ -616,10 +718,8 @@ function buildTrayMenu() {
         type: 'radio',
         checked: playerScale === id,
         click: () => {
-          playerScale = id;
           applyPlayerScale(id);
-          mainWindow?.webContents.send('window:scale-changed', id);
-          showPlayer(true);
+          showPlayer();
         },
       })),
     },
@@ -630,7 +730,19 @@ function buildTrayMenu() {
       click: () => setAlwaysOnTop(!isAlwaysOnTop),
     },
     {
+      label: 'Show Song Title in Menu Bar',
+      visible: isMac,
+      type: 'checkbox',
+      checked: preferences.showTitle,
+      click: () => {
+        preferences.showTitle = !preferences.showTitle;
+        rememberWindow();
+        updateTrayDisplay();
+      },
+    },
+    {
       label: 'Show in macOS Dock',
+      visible: isMac,
       type: 'checkbox',
       checked: showInDock,
       click: () => {
@@ -660,6 +772,23 @@ function buildTrayMenu() {
   ]);
 }
 
+let trayTimer;
+const workspaceObservers = [];
+function trayHasRoom() {
+  const bounds = tray.getBounds();
+  return widget.rect(bounds) && screen.getAllDisplays().some(d => widget.intersects(bounds, d.bounds));
+}
+function refreshMenuBar() {
+  clearTimeout(trayTimer);
+  trayTimer = setTimeout(() => {
+    if (isQuitting || suspended) return;
+    if (!tray || tray.isDestroyed()) createMenuBar();
+    else {
+      updateTrayDisplay();
+      if (popupActive() && !trayHasRoom()) popup.close(false);
+    }
+  }, 350);
+}
 function updateTrayDisplay() {
   if (!tray || tray.isDestroyed()) return;
   const tooltipText = currentPlaybackInfo.title
@@ -667,29 +796,31 @@ function updateTrayDisplay() {
     : 'PixelTunes: No Track Playing';
   tray.setToolTip(tooltipText);
 
-  if (process.platform === 'darwin') {
-    if (currentPlaybackInfo.title) {
-      const truncated = currentPlaybackInfo.title.length > 18
-        ? currentPlaybackInfo.title.slice(0, 16) + '…'
-        : currentPlaybackInfo.title;
-      tray.setTitle(` ${currentPlaybackInfo.isPlaying ? '▶' : '❚❚'} ${truncated}`);
-    } else {
-      tray.setTitle(' ♫');
-    }
+  if (isMac) {
+    // Prefer the template icon over the title when the active app crowds the menu bar.
+    const chars = Array.from(currentPlaybackInfo.title.replace(/\s+/g, ' '));
+    const label = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : chars.join('');
+    const title = preferences.showTitle && label ? ` ${currentPlaybackInfo.isPlaying ? '▶' : '❚❚'} ${label}` : '';
+    if (tray.getTitle() !== title) tray.setTitle(title);
+    clearTimeout(trayTimer);
+    if (title) trayTimer = setTimeout(() => {
+      if (!isQuitting && tray && !tray.isDestroyed() && !trayHasRoom()) tray.setTitle('');
+    }, 150);
+    if (popoverWindow?.isVisible() && popup.state() !== 'INTERACTING') positionPopover();
   }
 }
 
 function createPopoverWindow() {
   if (popoverWindow && !popoverWindow.isDestroyed()) return popoverWindow;
 
-  const POPOVER_WIDTH = 400;
-  const POPOVER_HEIGHT = 106;
+  popupHeight = 106;
 
   popoverWindow = new BrowserWindow({
-    width: POPOVER_WIDTH,
-    height: POPOVER_HEIGHT,
+    width: popupWidth,
+    height: popupHeight,
     show: false,
     frame: false,
+    acceptFirstMouse: true,
     transparent: true,
     hasShadow: false,
     resizable: false,
@@ -709,7 +840,7 @@ function createPopoverWindow() {
 
   if (process.platform === 'darwin') {
     popoverWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    popoverWindow.setAlwaysOnTop(true, 'status', 1);
+    popoverWindow.setAlwaysOnTop(true, 'floating', 1);
   }
 
   const distHtmlPath = path.join(__dirname, '../dist/index.html');
@@ -725,141 +856,142 @@ function createPopoverWindow() {
     popoverWindow.loadFile(distHtmlPath, { query: { view: 'menubar' } });
   }
 
-  popoverWindow.on('blur', () => {
-    if (!isTogglingPopover && popoverWindow && !popoverWindow.isDestroyed()) {
-      popoverWindow.hide();
+  const contents = popoverWindow.webContents;
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('will-redirect', event => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('did-start-loading', () => {
+    popupReady = false;
+    for (const kind of ['pointer', 'slider', 'drag', 'menu']) popup.hold(kind, false);
+  });
+  contents.on('render-process-gone', () => {
+    popupReady = false;
+    if (!isQuitting) contents.reload();
+  });
+  contents.on('before-input-event', (event, input) => {
+    if (isMac && input.type === 'keyDown' && input.key === 'Escape') {
+      event.preventDefault();
+      popup.close();
     }
   });
-
+  popoverWindow.on('blur', popup.check);
+  // A Space transition can order out a non-key panel without a user dismissal.
+  popoverWindow.on('hide', () => {
+    if (isQuitting || popup.state() === 'HIDDEN') return;
+    clearTimeout(popupRecovery);
+    popupRecovery = setTimeout(() => {
+      if (!canRestore() || !popoverWindow || popoverWindow.isVisible()) return;
+      popup.check();
+      if (['HOVER_VISIBLE', 'INTERACTING', 'PINNED_VISIBLE'].includes(popup.state())) {
+        popoverWindow.showInactive();
+        sendSnapshot();
+      }
+    }, 100);
+  });
+  popoverWindow.on('show', sendSnapshot);
   popoverWindow.on('closed', () => {
     popoverWindow = null;
+    popupReady = false;
+    if (!isQuitting) popup.close(false);
   });
-
   return popoverWindow;
+}
+
+function trayAnchor() {
+  const anchor = tray && !tray.isDestroyed() && tray.getBounds();
+  if (widget.rect(anchor) && screen.getAllDisplays().some(d => widget.intersects(anchor, d.bounds))) return anchor;
+  return { ...screen.getCursorScreenPoint(), width: 1, height: 1 };
 }
 
 function positionPopover() {
   if (!popoverWindow || popoverWindow.isDestroyed()) return;
-  const POPOVER_WIDTH = 400;
-  const POPOVER_HEIGHT = 106;
-
-  const anchor = tray?.getBounds();
-  if (anchor && anchor.width > 0 && anchor.x > 0) {
-    const display = screen.getDisplayMatching(anchor);
-    const { bounds: screenBounds } = display;
-
-    const x = Math.round(anchor.x + anchor.width / 2 - POPOVER_WIDTH / 2);
-    const y = Math.max(screenBounds.y, anchor.y + anchor.height) + 4;
-
-    const clampedX = Math.max(screenBounds.x + 8, Math.min(x, screenBounds.x + screenBounds.width - POPOVER_WIDTH - 8));
-    const clampedY = Math.max(screenBounds.y, Math.min(y, screenBounds.y + screenBounds.height - POPOVER_HEIGHT - 8));
-
-    popoverWindow.setBounds({
-      x: clampedX,
-      y: clampedY,
-      width: POPOVER_WIDTH,
-      height: POPOVER_HEIGHT,
-    });
-  }
+  const anchor = trayAnchor();
+  const area = screen.getDisplayMatching(anchor).workArea;
+  const bounds = popoverWindow.getBounds();
+  if (bounds.width > 0 && bounds.width < area.width && bounds.width >= 400) popupWidth = bounds.width;
+  const target = widget.place(anchor, { width: popupWidth, height: popupHeight }, area);
+  if (Object.keys(target).some(k => target[k] !== bounds[k])) popoverWindow.setBounds(target);
 }
 
+function sendSnapshot() {
+  if (popupReady && popoverWindow?.isVisible()) {
+    popoverWindow.webContents.send('playback:state-sync', currentPlaybackState, revision);
+  }
+}
 function showPopover() {
-  if (!popoverWindow || popoverWindow.isDestroyed()) {
-    createPopoverWindow();
-  }
+  createPopoverWindow();
+  clearTimeout(playerRecovery);
+  if (mainWindow?.isVisible() && !mainWindow.isMinimized()) mainWindow.hide();
   positionPopover();
-
-  if (currentPlaybackState && popoverWindow && !popoverWindow.isDestroyed()) {
-    popoverWindow.webContents.send('playback:state-sync', currentPlaybackState);
-  }
-  if (popoverWindow && !popoverWindow.isDestroyed()) {
-    popoverWindow.showInactive();
-    popoverWindow.moveTop();
-  }
+  if (!popoverWindow.isVisible()) popoverWindow.showInactive();
+  sendSnapshot();
 }
-
 function hidePopover() {
-  if (popoverWindow && !popoverWindow.isDestroyed() && popoverWindow.isVisible()) {
-    popoverWindow.hide();
-  }
+  clearTimeout(popupRecovery);
+  if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.hide();
+  restorePlayerIfNeeded();
 }
+const popup = widget.visibility({
+  locate() {
+    const anchor = tray && !tray.isDestroyed() && tray.getBounds();
+    const point = screen.getCursorScreenPoint();
+    const bounds = popoverWindow && !popoverWindow.isDestroyed() ? popoverWindow.getBounds() : null;
+    if (isMac && !widget.rect(anchor)) return null;
+    if (!widget.rect(anchor)) return bounds && widget.intersects({ ...point, width: 1, height: 1 }, bounds) ? 'popup' : null;
+    return widget.region(point, anchor, bounds);
+  },
+  show: showPopover, hide: hidePopover,
+  changed(pinned) {
+    if (preferences.pinned !== pinned) {
+      preferences.pinned = pinned;
+      rememberWindow();
+    }
+  },
+});
 
-function togglePopover() {
-  if (isTogglingPopover) return;
-  isTogglingPopover = true;
-  setTimeout(() => { isTogglingPopover = false; }, 250);
-
-  if (!popoverWindow || popoverWindow.isDestroyed()) {
-    createPopoverWindow();
-  }
-
-  if (popoverWindow.isVisible()) {
-    hidePopover();
-  } else {
-    showPopover();
-  }
-}
+// Keep this lowercase UUID stable. Electron uses it as the NSStatusItem autosave name.
+const macTrayId = 'df371ccd-b163-47fb-89b9-f555af144bc6';
 
 function createMenuBar() {
   if (tray && !tray.isDestroyed()) return tray;
-
-  const iconPath = path.join(__dirname, 'assets', 'PixelTunesTemplate.png');
-  try {
-    tray = new Tray(iconPath);
-  } catch (err) {
-    console.warn('[PixelTunes] Could not load tray from path, trying nativeImage:', err.message);
-    try {
-      const icon = nativeImage.createFromPath(iconPath);
-      icon.setTemplateImage(true);
-      tray = new Tray(icon);
-    } catch (e) {
-      console.warn('[PixelTunes] Could not load tray icon:', e.message);
-      tray = new Tray(appIconPath);
-    }
+  const winIcon = path.join(__dirname, 'assets', 'PixelTunes.ico');
+  const icon = nativeImage.createFromPath(isMac ? path.join(__dirname, 'assets', 'PixelTunesTemplate.png')
+    : fs.existsSync(winIcon) ? winIcon : appIconPath);
+  if (isMac && !icon.isEmpty()) icon.setTemplateImage(true);
+  const image = icon.isEmpty() ? appIconPath : icon;
+  if (isMac) {
+    // AppKit's position hint is measured from the right edge. A registered
+    // default lets the user's Command-drag placement take precedence.
+    systemPreferences.registerDefaults({
+      [`NSStatusItem Preferred Position ${macTrayId}`]: 220,
+    });
+    tray = new Tray(image, macTrayId);
+  } else {
+    tray = new Tray(image);
   }
-
-  tray.setToolTip('PixelTunes');
-  tray.setIgnoreDoubleClickEvents(true);
-
-  if (process.platform === 'darwin') {
-    tray.setTitle(' ♫');
-  }
-
   updateTrayDisplay();
-
-  tray.on('click', () => {
-    togglePopover();
-  });
-
-  let hideTimeout = null;
-  tray.on('mouse-enter', () => {
-    if (hideTimeout) {
-      clearTimeout(hideTimeout);
-      hideTimeout = null;
-    }
-    showPopover();
-  });
-
-  tray.on('mouse-leave', () => {
-    hideTimeout = setTimeout(() => {
-      if (popoverWindow && !popoverWindow.isDestroyed() && !popoverWindow.isFocused()) {
-        hidePopover();
-      }
-    }, 400);
-  });
-
+  if (isMac) {
+    tray.setIgnoreDoubleClickEvents(true);
+    tray.on('mouse-enter', popup.enter);
+    tray.on('mouse-leave', popup.leave);
+    // A click in the status item must never latch a hover panel open.
+    tray.on('click', popup.check);
+  } else {
+    tray.on('click', popup.pin);
+  }
   tray.on('right-click', () => {
-    tray.popUpContextMenu(buildTrayMenu());
+    const menu = buildTrayMenu();
+    menu.once('menu-will-show', () => popup.hold('native', true));
+    menu.once('menu-will-close', () => popup.hold('native', false));
+    tray.popUpContextMenu(menu);
   });
 }
 
-// Accept IPC from either the main player widget or the menu bar popover.
-function fromApp(event) {
-  return Boolean(
-    (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) ||
-    (popoverWindow && !popoverWindow.isDestroyed() && event.sender === popoverWindow.webContents)
-  );
+function fromWindow(event, win) {
+  return !!win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
 }
+const fromApp = event => fromWindow(event, mainWindow);
+const fromPopup = event => fromWindow(event, popoverWindow);
 
 function handle(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
@@ -868,183 +1000,134 @@ function handle(channel, handler) {
   });
 }
 
-ipcMain.on('window:minimize', (event) => {
-  if (!fromApp(event) || !mainWindow) return;
-  mainWindow.minimize();
+ipcMain.on('window:minimize', event => {
+  if (!fromApp(event)) return;
+  if (isMac) hidePlayer();
+  else mainWindow.minimize();
 });
-
-ipcMain.on('window:close', (event) => {
+ipcMain.on('window:close', event => {
   if (fromApp(event)) mainWindow.close();
 });
 
 function setAlwaysOnTop(enabled) {
   isAlwaysOnTop = enabled;
-  if (!mainWindow) return isAlwaysOnTop;
-  if (process.platform === 'darwin') {
-    mainWindow.setAlwaysOnTop(isAlwaysOnTop, isAlwaysOnTop ? 'floating' : 'normal', 1);
-    mainWindow.setVisibleOnAllWorkspaces(isAlwaysOnTop, { visibleOnFullScreen: true, skipTransformProcessType: true });
-  } else {
-    mainWindow.setAlwaysOnTop(isAlwaysOnTop);
-  }
-  return isAlwaysOnTop;
+  applyLevel();
+  rememberWindow();
+  return enabled;
 }
-
 handle('window:toggle-always-on-top', () => setAlwaysOnTop(!isAlwaysOnTop));
 handle('window:get-always-on-top', () => isAlwaysOnTop);
 
-function resizePlayer(width, height, options = {}) {
-  if (!mainWindow) return;
-  const currentBounds = mainWindow.getBounds();
-  const display = screen.getDisplayMatching(currentBounds);
-  const { workArea, bounds: screenBounds } = display;
-  const isMenuBar = Boolean(options.dockToMenuBar || options.isMenuBar);
-
-  const fit = Math.min(1, screenBounds.width / width, screenBounds.height / height);
-  const w = Math.round(width * fit);
-  const h = Math.round(height * fit);
-
-  let newX = currentBounds.x;
-  let newY = currentBounds.y;
-
-  if (options.dockToMenuBar) {
-    const anchor = tray?.getBounds();
-    if (anchor && anchor.width > 0 && anchor.x > 0) {
-      newX = Math.round(anchor.x + anchor.width / 2 - w / 2);
-    } else {
-      newX = Math.round(screenBounds.x + (screenBounds.width - w) / 2);
-    }
-    // Dock right in the menu bar at the top of the MacBook screen
-    newY = screenBounds.y + 2;
-  } else if (isMenuBar) {
-    newX = Math.max(screenBounds.x, Math.min(newX, screenBounds.x + screenBounds.width - w));
-    newY = Math.max(screenBounds.y, Math.min(newY, screenBounds.y + screenBounds.height - h));
-  } else {
-    newX = Math.max(workArea.x, Math.min(newX, workArea.x + workArea.width - w));
-    newY = Math.max(workArea.y, Math.min(newY, workArea.y + workArea.height - h));
-  }
-
-  mainWindow.setBounds({
-    x: newX,
-    y: newY,
-    width: w,
-    height: h,
-  });
-
-  if (process.platform === 'darwin' && isMenuBar) {
-    mainWindow.setAlwaysOnTop(true, 'status', 1);
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-  }
-}
-
 function applyPlayerScale(scale) {
   if (!Object.hasOwn(playerSizes, scale)) return;
-  if (!mainWindow) createWindow();
-  const { width, height } = playerSizes[scale];
   playerScale = scale;
-  resizePlayer(width, height);
+  mainWindow?.webContents.send('window:scale-changed', scale);
 }
-
 ipcMain.on('window:set-scale', (event, scale) => {
   if (fromApp(event) && typeof scale === 'string') applyPlayerScale(scale);
 });
-
-ipcMain.on('window:set-size', (event, dimensions) => {
-  if (!fromApp(event)) return;
-  const { width, height, dockToMenuBar, isMenuBar, minWidth, minHeight } = dimensions || {};
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return;
-  playerScale = null;
-
-  const effectiveMinWidth = minWidth ?? (playerLayoutMode === 'classic' ? 480 : playerLayoutMode === 'card' ? 256 : playerLayoutMode === 'capsule' ? 400 : 230);
-  const effectiveMinHeight = minHeight ?? (playerLayoutMode === 'classic' ? 273 : playerLayoutMode === 'card' ? 368 : playerLayoutMode === 'capsule' ? 106 : 405);
-
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setMinimumSize(effectiveMinWidth, effectiveMinHeight);
-  }
-
-  resizePlayer(Math.max(effectiveMinWidth, width), Math.max(effectiveMinHeight, height), { dockToMenuBar, isMenuBar });
-});
-
 ipcMain.on('window:set-layout-mode', (event, mode) => {
-  if (!fromApp(event) || typeof mode !== 'string') return;
+  if (!fromApp(event) || typeof mode !== 'string' || !Object.hasOwn(layouts, mode)) return;
   playerLayoutMode = mode;
-  const effectiveMinWidth = playerLayoutMode === 'classic' ? 480 : playerLayoutMode === 'card' ? 256 : playerLayoutMode === 'capsule' ? 400 : 230;
-  const effectiveMinHeight = playerLayoutMode === 'classic' ? 273 : playerLayoutMode === 'card' ? 368 : playerLayoutMode === 'capsule' ? 106 : 405;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setMinimumSize(effectiveMinWidth, effectiveMinHeight);
+  applyLevel();
+});
+ipcMain.on('window:set-size', (event, dimensions) => {
+  if (!fromApp(event) || !dimensions) return;
+  const { width, height, scale } = dimensions;
+  if (![width, height].every(n => Number.isFinite(n) && n > 0 && n <= 8192)) return;
+  if (scale !== undefined) {
+    if (typeof scale !== 'string' || !Object.hasOwn(playerSizes, scale)) return;
+    playerScale = scale;
+    const key = playerLayoutMode + '-' + (playerLayoutMode === 'capsule' ? 'fixed' : scale);
+    if (geometryKey === key) return;
+    rememberWindow();
+    geometryKey = key;
+    const saved = preferences.bounds[key];
+    if (saved) {
+      const area = screen.getDisplayMatching(saved).workArea;
+      mainWindow.setMinimumSize(1, 1);
+      mainWindow.setBounds(widget.fit(saved, area));
+      resizePlayer(saved.width, saved.height);
+      return;
+    }
   }
+  resizePlayer(width, height);
 });
 
-ipcMain.on('tray:set-playback-info', (event, info) => {
-  if (!fromApp(event)) return;
-  if (info) {
-    currentPlaybackInfo = {
-      title: (info.title || '').trim(),
-      artist: (info.artist || '').trim(),
-      isPlaying: Boolean(info.isPlaying),
-    };
-    updateTrayDisplay();
-  }
+let publishNative;
+ipcMain.on('native:platform', event => {
+  event.returnValue = fromApp(event) && publishNative ? process.platform : '';
 });
-
-ipcMain.on('playback:broadcast-state', (event, state) => {
-  if (!fromApp(event)) return;
-  currentPlaybackState = state;
-  if (state?.title) {
-    currentPlaybackInfo = {
-      title: state.title,
-      artist: state.artist || '',
-      isPlaying: Boolean(state.isPlaying),
-    };
-    updateTrayDisplay();
-  }
-  if (popoverWindow && !popoverWindow.isDestroyed() && event.sender !== popoverWindow.webContents) {
-    popoverWindow.webContents.send('playback:state-sync', state);
-  }
-  if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) {
-    mainWindow.webContents.send('playback:state-sync', state);
-  }
-});
-
-ipcMain.on('playback:action-send', (event, { action, payload }) => {
-  if (!fromApp(event)) return;
-  if (action === 'show-player') {
-    showPlayer(true);
+function forwardAction(action, payload) {
+  if (action === 'show-player') return showPlayer();
+  if (!mainWindow) createWindow();
+  if (!controllerReady || mainWindow.webContents.isCrashed()) {
+    if (queuedActions.length < 16) queuedActions.push([action, payload]);
+    else console.warn('Playback controller unavailable');
     return;
   }
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('playback:action', action, payload);
+  mainWindow.webContents.send('playback:action', action, payload);
+}
+ipcMain.on('playback:ready', event => {
+  if (fromPopup(event)) {
+    popupReady = true;
+    sendSnapshot();
+  } else if (fromApp(event)) {
+    controllerReady = true;
+    for (const args of queuedActions.splice(0)) forwardAction(...args);
   }
 });
-
-ipcMain.on('window:show-player', () => {
-  showPlayer(true);
+ipcMain.on('playback:broadcast-state', (event, state) => {
+  if (!fromApp(event) || !widget.validState(state)) return;
+  const { title, artist, isPlaying, album, artworkUrl, progressMs, durationMs,
+    volumePercent, shuffleState, repeatState, isSpotifyConnected } = state;
+  currentPlaybackState = { title, artist, isPlaying, album, artworkUrl, progressMs, durationMs,
+    volumePercent, shuffleState, repeatState, isSpotifyConnected };
+  publishNative?.(state);
+  revision++;
+  if (currentPlaybackInfo.title !== title || currentPlaybackInfo.artist !== artist || currentPlaybackInfo.isPlaying !== isPlaying) {
+    currentPlaybackInfo = { title, artist, isPlaying };
+    updateTrayDisplay();
+  }
+  sendSnapshot();
 });
-
-ipcMain.on('popover:hide', () => {
-  hidePopover();
+ipcMain.on('playback:action-send', (event, message) => {
+  if (!fromPopup(event) || !message) return;
+  const { action, payload } = message;
+  if (!widget.validAction(action, payload, currentPlaybackState?.durationMs)) return;
+  forwardAction(action, action === 'volume' ? { volumePercent: payload.volumePercent }
+    : action === 'seek' ? { positionMs: payload.positionMs } : undefined);
 });
-
+ipcMain.on('window:show-player', event => {
+  if (!fromPopup(event) && !fromApp(event)) return;
+  if (fromPopup(event) && playerLayoutMode === 'capsule') {
+    mainWindow?.webContents.send('window:layout-changed', 'classic');
+  }
+  showPlayer();
+});
+ipcMain.on('popover:hide', (event, escape) => {
+  if (fromPopup(event) && (!escape || !popup.pinned())) popup.close();
+});
+ipcMain.on('popover:interaction', (event, kind, active) => {
+  // The volume overlay is inside the panel bounds. It mustn't keep the panel
+  // alive after the cursor leaves it. Native context menus have their own hold.
+  if (!popupActive() || (isMac && kind === 'menu')) return;
+  if (fromPopup(event) && ['pointer','drag','slider','menu'].includes(kind) && typeof active === 'boolean') {
+    popup.hold(kind, active);
+  }
+});
 ipcMain.on('popover:set-height', (event, height) => {
-  if (!fromApp(event)) return;
-  if (popoverWindow && !popoverWindow.isDestroyed() && typeof height === 'number') {
-    const bounds = popoverWindow.getBounds();
-    popoverWindow.setBounds({
-      x: bounds.x,
-      y: bounds.y,
-      width: bounds.width,
-      height: Math.round(height),
-    });
-  }
+  if (!fromPopup(event) || !Number.isFinite(height) || height <= 0 || height > 4096) return;
+  popupHeight = Math.max(106, Math.ceil(height));
+  positionPopover();
 });
-
 handle('window:dock-to-menubar', () => {
-  if (!mainWindow) return false;
-  const bounds = mainWindow.getBounds();
-  resizePlayer(bounds.width, bounds.height, { dockToMenuBar: true, isMenuBar: true });
+  const { width, height } = mainWindow.getBounds();
+  resizePlayer(width, height, true);
   return true;
 });
 
-handle('auth:has-session', async () => Boolean(await loadRefreshToken()));
+handle('auth:has-session', async () => Boolean(await loadRefreshToken().catch(() => null)));
 
 handle('auth:login', async (clientId, presentation) => {
   if (!await ensureAuthServerReady()) {
@@ -1057,7 +1140,11 @@ handle('auth:login', async (clientId, presentation) => {
   if (clientId !== undefined && (typeof clientId !== 'string' || !/^[a-f0-9]{32}$/i.test(clientId))) {
     return { success: false, error: 'Enter the 32-character Client ID from your Spotify Developer Dashboard.' };
   }
+  if (pendingLogin?.exchanging || pendingLogin?.expiresAt > Date.now()) return { success: true };
   const selectedClientId = clientId || lastClientId;
+  const requested = presentation?.scopes;
+  const scopes = Array.isArray(requested) && requested.length && requested.every(scope => SPOTIFY_SCOPES.includes(scope))
+    ? requested : SPOTIFY_SCOPES;
   const state = crypto.randomBytes(32).toString('base64url');
   const verifier = crypto.randomBytes(64).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
@@ -1071,7 +1158,7 @@ handle('auth:login', async (clientId, presentation) => {
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: selectedClientId,
-    scope: SPOTIFY_SCOPES.join(' '),
+    scope: scopes.join(' '),
     redirect_uri: SPOTIFY_REDIRECT_URI,
     state,
     code_challenge_method: 'S256',
@@ -1098,29 +1185,54 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (app.isReady()) {
-      showPlayer(false);
-      if (mainWindow) mainWindow.reload();
-    }
+    if (app.isReady()) showPlayer();
   });
-  app.on('before-quit', () => { isQuitting = true; });
+  const displays = ['display-added', 'display-removed', 'display-metrics-changed'];
+  const wakes = ['resume', 'unlock-screen'];
+  const pauses = ['suspend', 'lock-screen'];
+  app.on('before-quit', () => {
+    isQuitting = true;
+    popup.stop();
+    clearTimeout(trayTimer);
+    for (const id of workspaceObservers) systemPreferences.unsubscribeWorkspaceNotification(id);
+    clearTimeout(moveTimer);
+    clearTimeout(popupRecovery);
+    clearTimeout(playerRecovery);
+    clearTimeout(displayTimer);
+    clearTimeout(saveRetry);
+    savePreferences();
+    for (const name of displays) screen.off(name, scheduleRecovery);
+    for (const name of wakes) powerMonitor.off(name, resumeWindows);
+    for (const name of pauses) powerMonitor.off(name, suspendWindows);
+  });
   app.on('will-quit', () => {
     tray?.destroy();
     popoverWindow?.destroy();
     persistentAuthServer?.close();
   });
   app.on('window-all-closed', () => {
-    if (!isMac) app.quit();
+    if (!tray && !isMac) app.quit();
   });
 
   app.whenReady().then(async () => {
+    publishNative = require('./native.cjs').start(app, action => {
+      if (action === 'connect') showPlayer();
+      forwardAction(action);
+    });
     try {
       const configured = fs.readFileSync(getSpotifyClientIdPath(), 'utf8').trim();
       if (/^[a-f0-9]{32}$/i.test(configured)) lastClientId = configured;
     } catch { }
+    restorePreferences();
+    createMenuBar();
+    for (const name of displays) screen.on(name, scheduleRecovery);
+    for (const name of wakes) powerMonitor.on(name, resumeWindows);
+    for (const name of pauses) powerMonitor.on(name, suspendWindows);
     if (isMac) {
       applyDockIcon();
-      createMenuBar();
+      for (const name of ['NSWorkspaceActiveSpaceDidChangeNotification', 'NSWorkspaceDidActivateApplicationNotification']) {
+        workspaceObservers.push(systemPreferences.subscribeWorkspaceNotification(name, refreshMenuBar));
+      }
       // Start in accessory activation policy: enables floating above full-screen apps
       // and eliminates unwanted space-switching when toggled from the menu bar
       try {
@@ -1132,10 +1244,11 @@ if (!app.requestSingleInstanceLock()) {
     authServerReady = startPersistentAuthServer();
     await authServerReady;
     createWindow();
-    launchSpotifyInBackground();
-    if (!isMac) {
-      showPlayer(false);
-    }
-    app.on('activate', () => showPlayer(false));
+    if (!isMac && preferences.pinned) popup.pin();
+    else if (preferences.visible) showPlayer();
+    app.on('activate', () => {
+      if (!popupActive()) showPlayer();
+    });
+    if (isMac) app.on('did-become-active', scheduleRecovery);
   });
 }

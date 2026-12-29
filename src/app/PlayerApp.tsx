@@ -52,7 +52,7 @@ export function App() {
   const isElectron = Boolean(window.electronAPI?.isElectron);
   const [themeId, setThemeId] = usePreference('theme', 'inspo', Object.keys(THEMES));
   const theme = THEMES[themeId];
-  const [artMode, setArtMode] = usePreference<ArtMode>('art_mode', 'pixelCovers', ['pixelCovers', 'pixelArt', 'cassette']);
+  const [localArt, setLocalArt] = usePreference<ArtMode>('art_mode', 'pixelCovers', ['pixelCovers', 'pixelArt', 'cassette']);
   const [pixelResolution, setPixelResolution] = usePreference<string>('pixel_resolution', '180', ['0', '180']);
   const [scale, setScale] = usePreference<PlayerScale>('scale', 'tiny', PLAYER_SCALES);
   const [layoutMode, setLayoutMode] = usePreference<PlayerLayoutMode>('layout_mode', 'classic', PLAYER_LAYOUT_MODES);
@@ -74,6 +74,9 @@ export function App() {
     setModal(next);
   };
   const [isSpotifyConnected, setIsSpotifyConnected] = useState(false);
+  const [spotifyArt, setSpotifyArt] = usePreference<ArtMode>('spotify_art_mode', 'pixelArt', ['pixelCovers', 'pixelArt', 'cassette']);
+  const artMode = isSpotifyConnected ? spotifyArt : localArt;
+  const setArtMode = isSpotifyConnected ? setSpotifyArt : setLocalArt;
   const [spotifyPlayback, setSpotifyPlayback] = useState<SpotifyPlaybackState | null>(null);
   const [userName, setUserName] = useState('SPOTIFY USER');
   const [authError, setAuthError] = useState('');
@@ -104,16 +107,14 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    let startupTimer: number | undefined;
+    let retryTimer: number | undefined;
+    let retryVersion = -1;
+    const retryStartup = () => {
+      if (!cancelled && retryVersion === session.current) void checkAuth();
+    };
     const checkAuth = async (interactive = false) => {
+      clearTimeout(retryTimer);
       const version = ++session.current;
-      if (isElectron && !interactive) {
-        startupTimer = window.setTimeout(() => {
-          if (cancelled || version !== session.current) return;
-          setAuthError('Still checking your saved session. If macOS asks for Keychain access, respond there or connect again.');
-          setModal((current) => current ?? 'connect');
-        }, 7000);
-      }
       let callbackError = '';
       try {
         if (!interactive) await handleWebAuthCallback();
@@ -121,9 +122,13 @@ export function App() {
         callbackError = error instanceof Error ? error.message : 'Spotify authorization failed.';
       }
       if (cancelled || version !== session.current) return;
-      const { valid, user, needsScopeUpgrade: upgrade, forbidden, error } = await validateSpotifyToken(interactive);
-      clearTimeout(startupTimer);
+      const { valid, user, retry, needsScopeUpgrade: upgrade, forbidden, error } = await validateSpotifyToken(interactive);
       if (cancelled || version !== session.current) return;
+      if (retry) {
+        retryVersion = version;
+        retryTimer = window.setTimeout(retryStartup, 5000);
+        return;
+      }
       if (valid && user) {
         connect(user);
         if (isElectron && !hasPromptedAutoLaunch()) {
@@ -160,10 +165,18 @@ export function App() {
       setAuthError('Your Spotify session expired. Connect again to resume control.');
       setModal((current) => current ?? 'connect');
     });
+    const onScopeRequired = () => {
+      setNeedsScopeUpgrade(true);
+      setModal('connect');
+    };
+    window.addEventListener('spotify-scope-required', onScopeRequired);
+    window.addEventListener('online', retryStartup);
     void checkAuth();
     return () => {
       cancelled = true;
-      clearTimeout(startupTimer);
+      window.removeEventListener('spotify-scope-required', onScopeRequired);
+      window.removeEventListener('online', retryStartup);
+      clearTimeout(retryTimer);
       unsubscribe?.();
       unsubscribeRevoked();
     };
@@ -187,8 +200,12 @@ export function App() {
   useEffect(() => {
     if (!isSpotifyConnected) return;
     void pollSpotify();
+    let lastPoll = Date.now();
     const interval = window.setInterval(() => {
-      if (!document.hidden) void pollSpotify();
+      if (!document.hidden || (isElectron && Date.now() - lastPoll >= 5000)) {
+        lastPoll = Date.now();
+        void pollSpotify();
+      }
     }, 1000);
     const onVisible = () => { if (!document.hidden) void pollSpotify(); };
     document.addEventListener('visibilitychange', onVisible);
@@ -197,7 +214,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisible);
       pendingPoll.current = null;
     };
-  }, [isSpotifyConnected, pollSpotify]);
+  }, [isElectron, isSpotifyConnected, pollSpotify]);
 
   const disconnect = async () => {
     session.current++;
@@ -256,79 +273,22 @@ export function App() {
     return { width: IPOD_WIDTH, height: IPOD_HEIGHT };
   };
 
-  useEffect(() => {
-    if (isElectron && window.electronAPI?.setSize) {
-      if (layoutMode === 'ipod') {
-        const { width, height } = getIpodDimensions(scale);
-        window.electronAPI.setSize(width, height, { minWidth: 230, minHeight: 405 });
-      } else if (layoutMode === 'card') {
-        const { width, height } = getCardDimensions(scale);
-        window.electronAPI.setSize(width, height, { minWidth: 256, minHeight: 368 });
-      } else {
-        window.electronAPI.setSize(480, 273, { minWidth: 480, minHeight: 273 });
-      }
-    }
-  }, []);
-
   const handleLayoutModeChange = (mode: PlayerLayoutMode) => {
-    // The capsule window is only 106px tall, so any open dialog would be
-    // crushed into it. Close dialogs before shrinking.
     if (mode === 'capsule') setModal(null);
     setLayoutMode(mode);
-    window.electronAPI?.setLayoutMode?.(mode);
-    if (isElectron && window.electronAPI?.setSize) {
-      if (mode === 'ipod') {
-        const { width, height } = getIpodDimensions(scale);
-        window.electronAPI.setSize(width, height, { minWidth: 230, minHeight: 405 });
-      } else if (mode === 'card') {
-        const { width, height } = getCardDimensions(scale);
-        window.electronAPI.setSize(width, height, { minWidth: 256, minHeight: 368 });
-      } else if (mode === 'capsule') {
-        // Size the window to the pill itself (no CSS scaling, which breaks
-        // Electron's drag/click regions) and dock it under the tray once.
-        window.electronAPI.setSize(CAPSULE_WIDTH, CAPSULE_HEIGHT, {
-          minWidth: CAPSULE_WIDTH, minHeight: CAPSULE_HEIGHT, dockToMenuBar: true, isMenuBar: true,
-        });
-      } else {
-        window.electronAPI.setSize(480, 273, { minWidth: 480, minHeight: 273 });
-      }
-    }
   };
-
-  const handleScaleChange = (nextScale: PlayerScale) => {
-    setScale(nextScale);
-    if (isElectron && window.electronAPI?.setSize) {
-      if (layoutMode === 'ipod') {
-        const { width, height } = getIpodDimensions(nextScale);
-        window.electronAPI.setSize(width, height);
-      } else if (layoutMode === 'card') {
-        const { width, height } = getCardDimensions(nextScale);
-        window.electronAPI.setSize(width, height);
-      } else if (layoutMode === 'capsule') {
-        window.electronAPI.setSize(CAPSULE_WIDTH, CAPSULE_HEIGHT, { minWidth: CAPSULE_WIDTH, minHeight: CAPSULE_HEIGHT, isMenuBar: true });
-      } else {
-        window.electronAPI.setSize(SCALES[nextScale].width, SCALES[nextScale].height);
-      }
-    }
-  };
-
+  const handleScaleChange = setScale;
   useEffect(() => {
-    if (layoutMode === 'classic') {
-      window.electronAPI?.setScale(scale);
-    }
-  }, [scale, layoutMode]);
+    const api = window.electronAPI;
+    if (!api?.setSize) return;
+    const size = isIpod ? getIpodDimensions(scale) : isCard ? getCardDimensions(scale)
+      : isCapsule ? { width: CAPSULE_WIDTH, height: CAPSULE_HEIGHT } : SCALES[scale];
+    api.setLayoutMode?.(layoutMode);
+    api.setSize(size.width, size.height, { scale });
+  }, [layoutMode, scale]);
 
-  useEffect(() => window.electronAPI?.onScaleChanged((nextScale) => {
-    if (layoutMode === 'classic') {
-      setScale(nextScale);
-    }
-  }), [setScale, layoutMode]);
-
-  useEffect(() => {
-    return window.electronAPI?.onLayoutModeChanged?.((nextMode) => {
-      handleLayoutModeChange(nextMode);
-    });
-  }, []);
+  useEffect(() => window.electronAPI?.onScaleChanged?.(setScale), []);
+  useEffect(() => window.electronAPI?.onLayoutModeChanged?.(handleLayoutModeChange), []);
 
   const portrait = !isElectron && !isCard && !isIpod && !isCapsule && dimensions.width <= 560 && dimensions.height > dimensions.width;
   const frameWidth = isCapsule ? CAPSULE_WIDTH : isIpod ? IPOD_WIDTH : isCard ? CARD_WIDTH : portrait ? 420 : BASE_WIDTH;
@@ -437,7 +397,7 @@ export function App() {
               />
             </div>
 
-            {modal && (
+            {modal && (!isCapsule || modal !== 'connect') && (
               <PlayerDialog key={modal} label={labels[modal]} opener={modalOpener.current} onClose={closeModal}>
                 {modal === 'connect' && (
                   <QuickConnectModal isOpen onClose={closeModal} needsScopeUpgrade={needsScopeUpgrade} authError={authError}

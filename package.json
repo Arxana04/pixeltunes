@@ -14,9 +14,11 @@
     "start": "npm run app",
     "test": "npm run build && playwright test",
     "package:mac": "npm run build && node scripts/package-desktop.mjs darwin",
-    "package:windows": "npm run build && node scripts/package-desktop.mjs win32"
+    "package:windows": "npm run build && node scripts/package-desktop.mjs win32",
+    "package:msix": "npm run package:windows -- x64 && pwsh -File native/windows/package.ps1"
   },
   "dependencies": {
+    "@fontsource-variable/pixelify-sans": "^6.0.0",
     "canvas-confetti": "^1.9.4",
     "lucide-react": "^0.460.0",
     "react": "^18.3.1",

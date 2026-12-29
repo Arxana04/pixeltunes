@@ -14,13 +14,25 @@ export const SPOTIFY_SCOPES = [
 const REFRESH_KEY = 'spotify_web_refresh_token';
 const LOGIN_KEY = 'pixeltunes_spotify_login';
 const tokenEndpoint = 'https://accounts.spotify.com/api/token';
-type TokenResult = { access_token?: string; expires_in?: number; error?: string; refresh_token?: string };
+type TokenResult = { scope?: string; access_token?: string; expires_in?: number; error?: string; refresh_token?: string };
 
 let accessToken: string | null = null;
 let expiresAt = 0;
 let sessionVersion = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let activeRefresh: Promise<string | null> | null = null;
+let grantedScopes: string[] | undefined;
+let upgradeScopes: string[] | undefined;
+
+export function requestScopeUpgrade(required: string[]) {
+  // Keep existing grants when asking for the missing library permission.
+  upgradeScopes = grantedScopes && SPOTIFY_SCOPES.filter(scope =>
+    grantedScopes!.includes(scope) || required.includes(scope));
+  window.dispatchEvent(new Event('spotify-scope-required'));
+}
+
+let retryable = false;
+export function shouldRetrySession() { return retryable; }
 let activeCallback: Promise<boolean> | null = null;
 const revocationListeners = new Set<() => void>();
 
@@ -30,6 +42,8 @@ export function onSessionRevoked(callback: () => void) {
 }
 
 function clearAccessToken() {
+  retryable = false;
+  grantedScopes = upgradeScopes = undefined;
   sessionVersion++;
   activeRefresh = null;
   accessToken = null;
@@ -38,6 +52,7 @@ function clearAccessToken() {
 }
 
 function setAccessToken(token: string, expiresIn = 3600, proactive = true) {
+  retryable = false;
   accessToken = token;
   expiresAt = Date.now() + expiresIn * 1000;
   clearTimeout(refreshTimer);
@@ -68,6 +83,7 @@ export async function login(clientId?: string): Promise<{ success: boolean; erro
   try {
     if (window.electronAPI?.authLogin) {
       return await window.electronAPI.authLogin(clientId, {
+        scopes: clientId ? undefined : upgradeScopes,
         theme: localStorage.getItem('pixeltunes_theme'),
         motion: localStorage.getItem('pixeltunes_motion'),
       });
@@ -83,7 +99,7 @@ export async function login(clientId?: string): Promise<{ success: boolean; erro
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: SPOTIFY_CLIENT_ID,
-      scope: SPOTIFY_SCOPES.join(' '),
+      scope: (upgradeScopes ?? SPOTIFY_SCOPES).join(' '),
       redirect_uri: redirectUri,
       state,
       code_challenge_method: 'S256',
@@ -134,6 +150,7 @@ export function handleWebAuthCallback(): Promise<boolean> {
       clearAccessToken();
       if (data.refresh_token) localStorage.setItem(REFRESH_KEY, data.refresh_token);
       else localStorage.removeItem(REFRESH_KEY);
+      if (data.scope) grantedScopes = data.scope.split(' ');
       setAccessToken(data.access_token, data.expires_in);
       return true;
     } finally {
@@ -145,29 +162,36 @@ export function handleWebAuthCallback(): Promise<boolean> {
   return activeCallback;
 }
 
-export function refresh(): Promise<string | null> {
+export function refresh(rejectedToken?: string): Promise<string | null> {
   if (activeRefresh) return activeRefresh;
+  if (rejectedToken && accessToken && rejectedToken !== accessToken) return Promise.resolve(accessToken);
+  if (rejectedToken) expiresAt = 0;
   const version = sessionVersion;
   const promise = (async () => {
     const nativeRefresh = window.electronAPI?.authRefresh;
     const webToken = nativeRefresh ? null : webRefreshToken();
     if (!nativeRefresh && !webToken) return null;
     const data: TokenResult = nativeRefresh
-      ? await nativeRefresh()
+      ? await nativeRefresh(rejectedToken)
       : await requestToken({ grant_type: 'refresh_token', refresh_token: webToken! });
     if (version !== sessionVersion) return null;
     if (data.access_token) {
       if (!nativeRefresh && data.refresh_token) localStorage.setItem(REFRESH_KEY, data.refresh_token);
+      if (data.scope) grantedScopes = data.scope.split(' ');
       setAccessToken(data.access_token, data.expires_in);
       return data.access_token;
     }
+    retryable = data.error !== 'no_refresh_token' && data.error !== 'invalid_grant';
     if (data.error === 'invalid_grant' || (data.error === 'no_refresh_token' && accessToken)) {
       if (!nativeRefresh) localStorage.removeItem(REFRESH_KEY);
       clearAccessToken();
       revocationListeners.forEach((listener) => listener());
     }
     return null;
-  })().catch(() => null).finally(() => {
+  })().catch(() => {
+    if (version === sessionVersion) retryable = true;
+    return null;
+  }).finally(() => {
     if (activeRefresh === promise) activeRefresh = null;
   });
   activeRefresh = promise;
@@ -194,8 +218,9 @@ export function setInMemoryTokenForTesting(token: string, expiresIn = 3600) {
   setAccessToken(token, expiresIn, false);
 }
 
-window.electronAPI?.onAuthTokenUpdated?.(({ access_token, expires_in }) => {
+window.electronAPI?.onAuthTokenUpdated?.(({ access_token, expires_in, scope }) => {
   if (!access_token) return;
   clearAccessToken();
+  grantedScopes = scope?.split(' ');
   setAccessToken(access_token, expires_in);
 });

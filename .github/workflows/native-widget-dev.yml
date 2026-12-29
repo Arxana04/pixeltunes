@@ -1,0 +1,89 @@
+name: Native widget development
+on:
+  push:
+    branches: [widget-dev/recovery]
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Target Mac architecture
+        type: choice
+        options: [arm64, x64]
+        default: arm64
+      widget_mode:
+        description: Widget implementation
+        type: choice
+        options: [minimal, full]
+        default: minimal
+      signing_mode:
+        description: Diagnostic signing only
+        type: choice
+        options: [adhoc]
+        default: adhoc
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[widget-build]')
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      ARCH: ${{ inputs.architecture || 'arm64' }}
+      WIDGET_MODE: ${{ inputs.widget_mode || 'minimal' }}
+      SIGNING_MODE: ${{ inputs.signing_mode || 'adhoc' }}
+      WIDGET_REPORT_DIR: ${{ github.workspace }}/diagnostics
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check tools and configuration
+        run: |
+          mkdir -p diagnostics
+          exec > >(tee diagnostics/environment.txt) 2>&1
+          sw_vers
+          uname -m
+          echo "$GITHUB_SHA $ARCH $WIDGET_MODE $SIGNING_MODE"
+          [[ "$ARCH" =~ ^(arm64|x64)$ && "$WIDGET_MODE" =~ ^(minimal|full)$ && "$SIGNING_MODE" == adhoc ]] || exit 2
+          xcodebuild -version
+          xcrun swift --version
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-version
+          security find-identity -v -p codesigning
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies and build renderer
+        id: dependencies
+        run: |
+          npm ci
+          npm run build
+      - name: Package and verify archive
+        run: |
+          exec > >(tee diagnostics/build.txt) 2>&1
+          node scripts/package-desktop.mjs darwin "$ARCH"
+          app="release/PixelTunes-darwin-$ARCH/PixelTunes.app"
+          archive="PixelTunes-macOS-$ARCH-widget-$WIDGET_MODE.zip"
+          ditto -c -k --keepParent "$app" "$archive"
+          ditto -x -k "$archive" "$RUNNER_TEMP/check"
+          bash native/macos/inspect.sh "$RUNNER_TEMP/check/PixelTunes.app" "$ARCH" > diagnostics/electron.txt 2>&1
+          shasum -a 256 "$archive" > diagnostics/SHA256.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: PixelTunes-macOS-${{ env.ARCH }}-widget-${{ env.WIDGET_MODE }}.zip
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: PixelTunes-native-diagnostics
+          path: diagnostics/
+      - name: Regression suite
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        env:
+          PIXELTUNES_CROSS_BROWSER: '1'
+        run: |
+          npx playwright install chromium firefox webkit
+          npx playwright test

@@ -77,6 +77,8 @@ try {
     })),
   ]);
 
+  if (!isMac) await cp(icon, join(appSource, 'electron', 'assets', 'PixelTunes.ico'));
+
   const [output] = await packager({
     dir: appSource,
     out: join(root, 'release'),
@@ -92,16 +94,17 @@ try {
       appCategoryType: 'public.app-category.music',
       extendInfo: { LSUIElement: true },
       osxSign: {
-        identity: '-',
+        identity: process.env.APPLE_IDENTITY || '-',
         identityValidation: false,
         preAutoEntitlements: false,
         continueOnError: false,
-        optionsForFile: () => ({ hardenedRuntime: false }),
+        optionsForFile: () => ({ hardenedRuntime: Boolean(process.env.APPLE_IDENTITY) }),
       },
     } : { win32metadata: { CompanyName: 'PixelTunes', ProductName: 'PixelTunes' } }),
     overwrite: true,
   });
 
+  if (isMac) execFileSync('bash', ['native/macos/build.sh', join(output,'PixelTunes.app'), arch, sourcePackage.version], {cwd:root, stdio:'inherit'});
   console.log(join(output, isMac ? 'PixelTunes.app' : 'PixelTunes.exe'));
 } finally {
   await rm(staging, { recursive: true, force: true });

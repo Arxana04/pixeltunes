@@ -294,6 +294,6 @@ button:disabled, .pixel-scrubber:disabled {
 }
 
 /* Interactive controls must never act as window drag handles (Electron). */
-button, input, select, textarea, a, [role="button"], .cursor-pointer {
+button, input, select, textarea, a, [role="button"], [role="slider"], [role="menu"], [role="dialog"], .cursor-pointer {
   -webkit-app-region: no-drag;
 }

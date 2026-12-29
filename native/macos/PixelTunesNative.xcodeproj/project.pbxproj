@@ -1,0 +1,67 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A00000000000000000000000 /* MinimalWidgetRef */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimalWidget.swift; sourceTree = "<group>"; };
+		A00000000000000000000001 /* WidgetRef */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
+		A00000000000000000000002 /* DiagnosticHostRef */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticHost.swift; sourceTree = "<group>"; };
+		A00000000000000000000003 /* SwiftUIRef */ = { isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		A00000000000000000000004 /* WidgetKitRef */ = { isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		A00000000000000000000005 /* PixelTunesWidgetsProduct */ = { isa = PBXFileReference; lastKnownFileType = "wrapper.app-extension"; path = PixelTunesWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000006 /* PixelTunesWidgetsSources0 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000000; };
+		A00000000000000000000007 /* PixelTunesWidgetsSources1 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000001; };
+		A00000000000000000000008 /* PixelTunesWidgetsSources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000006, A00000000000000000000007); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000009 /* PixelTunesWidgetsFrameworks0 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000003; };
+		A0000000000000000000000A /* PixelTunesWidgetsFrameworks1 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000004; };
+		A0000000000000000000000B /* PixelTunesWidgetsFrameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000009, A0000000000000000000000A); runOnlyForDeploymentPostprocessing = 0; };
+		A0000000000000000000000C /* PixelTunesWidgetsResources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A0000000000000000000000D /* PixelTunesWidgetsRelease */ = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mxhi04.pixeltunes.widgets";
+				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_CFBundleDisplayName = "PixelTunes";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				INFOPLIST_FILE = "WidgetInfo.plist";
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+				SKIP_INSTALL = "YES";
+				CODE_SIGN_ENTITLEMENTS = "Widget.entitlements";
+				EXCLUDED_SOURCE_FILE_NAMES = "Widget.swift";
+			}; };
+		A0000000000000000000000E /* PixelTunesWidgetsList */ = { isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A0000000000000000000000F /* PixelTunesWidgetsTarget */ = { isa = PBXNativeTarget; name = PixelTunesWidgets; productName = PixelTunesWidgets; buildConfigurationList = A0000000000000000000000E; buildPhases = (A00000000000000000000008, A0000000000000000000000B, A0000000000000000000000C); buildRules = (); dependencies = (); productReference = A00000000000000000000005; productType = "com.apple.product-type.app-extension"; };
+		A00000000000000000000010 /* DiagnosticHostProduct */ = { isa = PBXFileReference; lastKnownFileType = wrapper.application; path = DiagnosticHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000011 /* DiagnosticHostSources0 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000002; };
+		A00000000000000000000012 /* DiagnosticHostSources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000011); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000013 /* DiagnosticHostFrameworks0 */ = { isa = PBXBuildFile; fileRef = A00000000000000000000003; };
+		A00000000000000000000014 /* DiagnosticHostFrameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000013); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000015 /* DiagnosticHostResources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000016 /* DiagnosticHostRelease */ = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mxhi04.pixeltunes";
+				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_CFBundleDisplayName = "PixelTunes";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+			}; };
+		A00000000000000000000017 /* DiagnosticHostList */ = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000016,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A00000000000000000000018 /* DiagnosticHostTarget */ = { isa = PBXNativeTarget; name = DiagnosticHost; productName = DiagnosticHost; buildConfigurationList = A00000000000000000000017; buildPhases = (A00000000000000000000012, A00000000000000000000014, A00000000000000000000015); buildRules = (); dependencies = (); productReference = A00000000000000000000010; productType = "com.apple.product-type.application"; };
+		A00000000000000000000019 /* ProductsGroup */ = { isa = PBXGroup; name = Products; children = (A00000000000000000000005, A00000000000000000000010); sourceTree = "<group>"; };
+		A0000000000000000000001A /* InfoRef */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = WidgetInfo.plist; sourceTree = "<group>"; };
+		A0000000000000000000001B /* EntRef */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
+		A0000000000000000000001C /* MainGroup */ = { isa = PBXGroup; children = (A00000000000000000000000, A00000000000000000000001, A00000000000000000000002, A00000000000000000000003, A00000000000000000000004, A0000000000000000000001A, A0000000000000000000001B, A00000000000000000000019); sourceTree = "<group>"; };
+		A0000000000000000000001D /* ProjectRelease */ = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+				SDKROOT = "macosx";
+				MACOSX_DEPLOYMENT_TARGET = "14.0";
+				SWIFT_VERSION = "5.0";
+				MARKETING_VERSION = "1.2.2";
+				CURRENT_PROJECT_VERSION = "1";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = "Manual";
+				CLANG_ENABLE_MODULES = "YES";
+			}; };
+		A0000000000000000000001E /* ProjectList */ = { isa = XCConfigurationList; buildConfigurations = (A0000000000000000000001D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A0000000000000000000001F /* RootProject */ = { isa = PBXProject; buildConfigurationList = A0000000000000000000001E; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A0000000000000000000001C; productRefGroup = A00000000000000000000019; projectDirPath = ""; projectRoot = ""; targets = (A0000000000000000000000F, A00000000000000000000018); };
+	};
+	rootObject = A0000000000000000000001F;
+}

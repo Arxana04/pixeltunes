@@ -16,39 +16,41 @@ export interface SharedPlaybackState {
 }
 
 export function MenuBarCapsuleView() {
-  const [state, setState] = useState<SharedPlaybackState>({
-    title: 'PixelTunes',
-    artist: 'Ready to Play',
-    album: 'Lo-Fi Chill',
-    artworkUrl: '',
-    durationMs: 184000,
-    progressMs: 0,
-    isPlaying: false,
-    volumePercent: 80,
-    shuffleState: false,
-    repeatState: 'off',
-    isSpotifyConnected: false,
-  });
-
-  // Synchronize state via Electron IPC bridge from main player window
+  const [state, setState] = useState<SharedPlaybackState | null>(null);
+  const content = React.useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const unsub = window.electronAPI?.onPlaybackStateSync?.((freshState) => {
-      if (freshState) {
-        setState((prev) => ({
-          ...prev,
-          ...freshState,
-          volumePercent: typeof freshState.volumePercent === 'number' ? freshState.volumePercent : prev.volumePercent,
-        }));
-      }
+    const api = window.electronAPI;
+    const unsub = api?.onPlaybackStateSync?.(setState);
+    api?.playbackReady?.();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') api?.hidePopover?.(true);
+    };
+    const release = () => {
+      api?.popupInteraction?.('pointer', false);
+      api?.popupInteraction?.('drag', false);
+      api?.popupInteraction?.('slider', false);
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      api?.setPopoverHeight?.(entry.target.scrollHeight);
     });
-
+    observer.observe(content.current!);
+    window.addEventListener('keydown', escape);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('dragend', release);
+    window.addEventListener('lostpointercapture', release, true);
     return () => {
+      observer.disconnect();
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('dragend', release);
+      window.removeEventListener('lostpointercapture', release, true);
       unsub?.();
     };
   }, []);
 
   const handleTogglePlay = () => {
-    setState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
     window.electronAPI?.sendPlaybackAction?.('toggle');
   };
 
@@ -61,12 +63,10 @@ export function MenuBarCapsuleView() {
   };
 
   const handleSeek = (positionMs: number) => {
-    setState((prev) => ({ ...prev, progressMs: positionMs }));
     window.electronAPI?.sendPlaybackAction?.('seek', { positionMs });
   };
 
   const handleVolumeChange = (volumePercent: number) => {
-    setState((prev) => ({ ...prev, volumePercent }));
     window.electronAPI?.sendPlaybackAction?.('volume', { volumePercent });
   };
 
@@ -85,15 +85,25 @@ export function MenuBarCapsuleView() {
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center bg-transparent select-none p-1 overflow-hidden"
+      ref={content}
+      onPointerDownCapture={event => {
+        // Capture on the control itself to preserve its click and release outside.
+        const control = event.target instanceof Element && event.target.closest('button, input');
+        if (control) control.setPointerCapture(event.pointerId);
+        else event.currentTarget.setPointerCapture(event.pointerId);
+        window.electronAPI?.popupInteraction?.('pointer', true);
+        if (event.target instanceof HTMLInputElement) window.electronAPI?.popupInteraction?.('slider', true);
+      }}
+      onDragStart={() => window.electronAPI?.popupInteraction?.('drag', true)}
+      className="w-full flex items-center justify-center bg-transparent select-none p-1"
       style={{
-        width: '400px',
-        height: '106px',
+        minHeight: '106px',
         fontFamily: '"Press Start 2P", monospace',
         WebkitAppRegion: 'no-drag' as any,
       }}
     >
-      <RetroCapsuleWidget
+      {!state ? <span role="status">Player unavailable</span> : <RetroCapsuleWidget
+        popup
         isPlaying={state.isPlaying}
         onTogglePlay={handleTogglePlay}
         onNext={handleNext}
@@ -108,7 +118,7 @@ export function MenuBarCapsuleView() {
         currentArtist={state.artist}
         onCloseWindow={handleClose}
         onExpand={handleExpand}
-      />
+      />}
     </div>
   );
 }

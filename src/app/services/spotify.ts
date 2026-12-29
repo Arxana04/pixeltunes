@@ -9,6 +9,7 @@ import {
   login as authLogin,
   logout as authLogout,
   getAccessToken,
+  shouldRetrySession,
   onSessionRevoked,
   handleWebAuthCallback,
 } from './spotifyAuth';
@@ -51,13 +52,14 @@ export function setStoredUserName(name: string) {
  */
 export async function validateSpotifyToken(playbackVerified = false): Promise<{
   valid: boolean;
+  retry?: boolean;
   user?: string;
   needsScopeUpgrade?: boolean;
   forbidden?: boolean;
   error?: string;
 }> {
   try {
-    if (!await getAccessToken()) return { valid: false };
+    if (!await getAccessToken()) return { valid: false, retry: shouldRetrySession() };
 
     if (!playbackVerified) {
       const access = await spotifyRequest('GET', '/me/player/devices');
@@ -73,7 +75,7 @@ export async function validateSpotifyToken(playbackVerified = false): Promise<{
         };
       }
       if (!access.ok) {
-        return { valid: false, error: access.status === 429
+        return { valid: false, retry: true, error: access.status === 429
           ? 'Spotify is limiting requests. Wait a moment and try again.'
           : 'Could not verify Spotify playback access. Try again in a moment.' };
       }
@@ -84,7 +86,7 @@ export async function validateSpotifyToken(playbackVerified = false): Promise<{
     cachedUserName = name;
     return { valid: true, user: name };
   } catch {
-    return { valid: false, error: 'Could not reach Spotify. Check your connection and try again.' };
+    return { valid: false, retry: true, error: 'Could not reach Spotify. Check your connection and try again.' };
   }
 }
 

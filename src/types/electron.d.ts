@@ -9,6 +9,7 @@ declare module 'react' {
 
 export interface ElectronAPI {
   isElectron: boolean;
+  nativePlatform?: string;
   isMenuBarApp: boolean;
   minimize: () => void;
   close: () => void;
@@ -16,24 +17,25 @@ export interface ElectronAPI {
   getAlwaysOnTop: () => Promise<boolean>;
   setScale: (scale: PlayerScale) => void;
   onScaleChanged: (callback: (scale: PlayerScale) => void) => () => void;
-  setSize: (width: number, height: number, options?: { dockToMenuBar?: boolean; isMenuBar?: boolean; minWidth?: number; minHeight?: number }) => void;
+  setSize: (width: number, height: number, options?: { scale?: PlayerScale }) => void;
   dockToMenuBar?: () => Promise<boolean>;
   setLayoutMode?: (mode: PlayerLayoutMode) => void;
   onLayoutModeChanged?: (callback: (mode: PlayerLayoutMode) => void) => () => void;
-  setPlaybackInfo?: (info: { title: string; artist?: string; isPlaying: boolean }) => void;
+  playbackReady?: () => void;
   broadcastPlaybackState?: (state: any) => void;
   onPlaybackStateSync?: (callback: (state: any) => void) => () => void;
   sendPlaybackAction?: (action: string, payload?: any) => void;
   onPlaybackAction?: (callback: (action: string, payload?: any) => void) => () => void;
   showPlayer?: () => void;
   setPopoverHeight?: (height: number) => void;
-  hidePopover?: () => void;
-  authLogin?: (clientId?: string, presentation?: { theme: string | null; motion: string | null }) =>
+  hidePopover?: (escape?: boolean) => void;
+  popupInteraction?: (kind: 'pointer' | 'drag' | 'slider' | 'menu', active: boolean) => void;
+  authLogin?: (clientId?: string, presentation?: { scopes?: string[]; theme: string | null; motion: string | null }) =>
     Promise<{ success: boolean; error?: string }>;
-  authRefresh?: () => Promise<{ access_token?: string; expires_in?: number; error?: string }>;
+  authRefresh?: (rejectedToken?: string) => Promise<{ access_token?: string; scope?: string; expires_in?: number; error?: string }>;
   authLogout?: () => Promise<boolean>;
   authHasSession?: () => Promise<boolean>;
-  onAuthTokenUpdated?: (callback: (data: { access_token?: string; expires_in?: number; error?: string; forbidden?: boolean }) => void) => () => void;
+  onAuthTokenUpdated?: (callback: (data: { access_token?: string; scope?: string; expires_in?: number; error?: string; forbidden?: boolean }) => void) => () => void;
   openSpotify?: () => Promise<'desktop' | 'web' | 'unavailable'>;
   launchSpotifyInBackground?: () => Promise<boolean>;
 }
