@@ -162,7 +162,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -174,7 +174,18 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci && npm run build
+      - name: Fetch and verify the locked Electron distribution
+        timeout-minutes: 6
+        run: |
+          version=$(node -p "require('electron/package.json').version")
+          zip="electron-v$version-darwin-$(node -p process.arch).zip"
+          hash=$(node -p "require('./node_modules/electron/checksums.json')['$zip']")
+          cd "$RUNNER_TEMP"
+          curl -fsSL --max-time 100 --retry 2 --retry-all-errors "https://github.com/electron/electron/releases/download/v$version/$zip" -o "$zip"
+          echo "$hash  $zip" | shasum -a 256 -c -
+          echo "PIXELTUNES_ELECTRON_ZIP_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: bash tests/mac-session/package.sh
+        timeout-minutes: 8
       - name: Sign packaged session fixtures
         env:
           PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
