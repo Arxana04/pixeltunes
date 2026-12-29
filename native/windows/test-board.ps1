@@ -18,6 +18,7 @@ $root = [Windows.Automation.AutomationElement]::RootElement
 $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
 $titles = $windows | ForEach-Object { $_.Current.Name }
 Write-Host "Shell windows $titles"
+Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 function Find-Board {
   $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
     Where-Object { $_.Current.Name -match '^Windows Widgets$|^Widgets$' -and !$_.Current.IsOffscreen } |
@@ -27,8 +28,16 @@ $board = Find-Board
 if (!$board) {
   $xml = Get-AppxPackageManifest $pack.PackageFullName
   $protocols = $xml.SelectNodes("//*[local-name()='Protocol']") | ForEach-Object { $_.Name }
-  if ($protocols -contains 'ms-widgets') { Start-Process 'ms-widgets:'; Start-Sleep 12 }
-  $board = Find-Board
+  foreach ($scheme in @('ms-widgets','ms-widgetboard','ms-widgets')) {
+    if ($protocols -notcontains $scheme) { continue }
+    Start-Process ($scheme + ':')
+    for ($i=0; $i -lt 10; $i++) {
+      Start-Sleep 3
+      $board = Find-Board
+      if ($board) { break }
+    }
+    if ($board) { break }
+  }
 }
 if (!$board) { throw 'Widgets board unavailable on this Windows 11 host' }
 function Find-Control($pattern) {
