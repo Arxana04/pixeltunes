@@ -198,4 +198,4 @@ if (!$board) { Start-Process 'ms-widgets:'; Start-Sleep 10; $board = Find-Board 
 Save-Board pinned
 $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Spotify|failed|error|Ready|track|unavailable' } | ForEach-Object { Write-Host 'Pinned' $_.Current.Name $_.Current.BoundingRectangle }
 if (!(Find-Control 'Connect Spotify')) { throw 'Missing live Connect Spotify action' }
-Write-Host 'Verified pinned PixelTunes card'
+Write-Host 'Verified pinned PixelTunes widget'
