@@ -554,6 +554,7 @@ function createWindow() {
   mainWindow.webContents.on('did-start-loading', () => {
     controllerReady = false;
     currentPlaybackState = null;
+    syncPlaybackPoll(false);
     currentPlaybackInfo.isPlaying = false;
     vinyl?.stop();
     revision++;
@@ -562,6 +563,7 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', () => {
     controllerReady = false;
     currentPlaybackState = null;
+    syncPlaybackPoll(false);
     currentPlaybackInfo.isPlaying = false;
     vinyl?.stop();
     revision++;
@@ -810,7 +812,22 @@ function buildTrayMenu() {
   ]);
 }
 
-let trayTimer, titleTimer, repairTimer, trayImage, vinyl;
+let trayTimer, titleTimer, repairTimer, trayImage, vinyl, playbackPoll;
+function syncPlaybackPoll(connected) {
+  if (!isMac) return;
+  if (!connected) {
+    clearInterval(playbackPoll);
+    playbackPoll = undefined;
+  } else if (!playbackPoll) {
+    // Chromium can throttle timers in hidden windows to one tick per minute.
+    playbackPoll = setInterval(() => {
+      if (!isQuitting && !suspended && controllerReady && mainWindow &&
+          !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed()) {
+        mainWindow.webContents.send('playback:poll');
+      }
+    }, 5000);
+  }
+}
 let repairAttempted = false;
 const workspaceObservers = [];
 function trayHasRoom() {
@@ -1180,6 +1197,7 @@ ipcMain.on('playback:broadcast-state', (event, state) => {
     volumePercent, shuffleState, repeatState, isSpotifyConnected } = state;
   currentPlaybackState = { title, artist, isPlaying, album, artworkUrl, progressMs, durationMs,
     volumePercent, shuffleState, repeatState, isSpotifyConnected };
+  syncPlaybackPoll(isSpotifyConnected);
   publishNative?.(state);
   revision++;
   if (currentPlaybackInfo.title !== title || currentPlaybackInfo.artist !== artist || currentPlaybackInfo.isPlaying !== isPlaying) {
@@ -1288,6 +1306,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     isQuitting = true;
     popup.stop();
+    syncPlaybackPoll(false);
     vinyl?.stop();
     clearTimeout(repairTimer);
     clearTimeout(titleTimer);

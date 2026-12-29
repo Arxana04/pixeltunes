@@ -204,8 +204,14 @@ export function App() {
     if (!isSpotifyConnected) return;
     void pollSpotify();
     let lastPoll = Date.now();
+    const unsubscribe = window.electronAPI?.onPlaybackPoll?.(() => {
+      if (document.hidden && Date.now() - lastPoll >= 1000) {
+        lastPoll = Date.now();
+        void pollSpotify();
+      }
+    });
     const interval = window.setInterval(() => {
-      if (!document.hidden || (isElectron && Date.now() - lastPoll >= 5000)) {
+      if (!document.hidden || (isElectron && !unsubscribe && Date.now() - lastPoll >= 5000)) {
         lastPoll = Date.now();
         void pollSpotify();
       }
@@ -214,6 +220,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(interval);
+      unsubscribe?.();
       document.removeEventListener('visibilitychange', onVisible);
       pendingPoll.current = null;
     };

@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   widgetResult: (id,ok) => ipcRenderer.send('native:result',id,ok),
   playbackReady: () => ipcRenderer.send('playback:ready'),
   broadcastPlaybackState: (state) => ipcRenderer.send('playback:broadcast-state', state),
+  onPlaybackPoll: process.platform === 'darwin' ? callback => {
+    const handler = () => callback();
+    ipcRenderer.on('playback:poll', handler);
+    return () => ipcRenderer.removeListener('playback:poll', handler);
+  } : undefined,
   onPlaybackStateSync: (callback) => {
     let last = -1;
     const handler = (_event, state, revision) => {

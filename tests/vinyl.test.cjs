@@ -45,7 +45,8 @@ test('vinyl rotates only during playback and reuses template frames across trays
   }
   vinyl.sync(tray, false);
   tick();
-  assert.equal(images.length, 25);
+  assert.equal(images.length, 26);
+  assert.equal(images.at(-1), source);
   assert.equal(timers.size, 0);
   vinyl.sync(tray, true);
   const replacement = { ...tray };

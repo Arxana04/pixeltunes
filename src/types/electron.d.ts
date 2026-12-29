@@ -25,6 +25,7 @@ export interface ElectronAPI {
   widgetResult?: (id:string, ok:boolean) => void;
   playbackReady?: () => void;
   broadcastPlaybackState?: (state: any) => void;
+  onPlaybackPoll?: (callback: () => void) => () => void;
   onPlaybackStateSync?: (callback: (state: any) => void) => () => void;
   sendPlaybackAction?: (action: string, payload?: any) => void;
   onPlaybackAction?: (callback: (action: string, payload?: any) => void) => () => void;

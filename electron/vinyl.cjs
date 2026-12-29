@@ -1,5 +1,5 @@
 // The template's disc is centered at (6.5, 7.5) in a 16-point canvas.
-// Keep the rim and tonearm still. Supersample the spinning label and glint.
+// Keep the tonearm still. A broad cutout makes a full turn visible at 16pt.
 const count = 24;
 function frame(source, scale, index) {
   const out = Buffer.from(source);
@@ -17,10 +17,14 @@ function frame(source, scale, index) {
           const u = dx * cos + dy * sin;
           const v = dy * cos - dx * sin;
           const radius2 = dx * dx + dy * dy;
-          const square = Math.max(Math.abs(u), Math.abs(v));
-          if (radius2 >= 25) alpha += source[offset];
-          else if (square <= 1.35 || (square >= 2.35 && square <= 3.35)
-            || (v < -3.3 && Math.abs(u) < 0.85)) alpha += 255;
+          // A single radial break avoids the quarter-turn symmetry of the
+          // original square. The short opposite groove trails the same angle.
+          if (dx >= 5.5 || radius2 > 42.25) alpha += source[offset];
+          else if (radius2 < 1.5) continue;
+          else if (radius2 < 6.25) alpha += 255;
+          else if (v < 0 && Math.abs(u) < 0.27 * -v + 0.35) continue;
+          else if (radius2 >= 27 || (radius2 >= 12 && radius2 <= 19)
+              || (v > 0 && Math.abs(u) < 0.9)) alpha += 255;
         }
       }
       out[offset] = Math.round(alpha / 16);
@@ -47,6 +51,7 @@ function animator(nativeImage, icon, clock = globalThis) {
   let cache, timer, target, index = 0;
   function stop() {
     if (timer !== undefined) clock.clearInterval(timer);
+    if (target && !target.isDestroyed()) target.setImage(icon);
     timer = undefined;
     target = null;
   }
