@@ -356,7 +356,12 @@ test('tray and widget share playback while hidden and restore independent settin
       try { app.emit('activate'); } finally { Tray.prototype.setToolTip = original; }
       (globalThis as any).player = BrowserWindow.getAllWindows()[0];
     });
-    expect(await player.evaluate(() => window.electronAPI!.getAlwaysOnTop())).toBe(true);
+    const defaultTop = process.platform !== 'darwin';
+    expect(await player.evaluate(() => window.electronAPI!.getAlwaysOnTop())).toBe(defaultTop);
+    if (!defaultTop) {
+      expect(await app.evaluate(() => (globalThis as any).player.isAlwaysOnTop())).toBe(false);
+      expect(await player.evaluate(() => window.electronAPI!.toggleAlwaysOnTop())).toBe(true);
+    }
     await player.evaluate(() => window.electronAPI!.toggleAlwaysOnTop());
     const layout = (mode: string) => app.evaluate((_, mode) => {
       (globalThis as any).player.webContents.send('window:layout-changed', mode);
@@ -440,7 +445,7 @@ test('tray and widget share playback while hidden and restore independent settin
     app = await start();
     if (process.platform === 'darwin') {
       await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w =>
-        ({ bounds: w.getBounds(), visible: w.isVisible() }))), { timeout: 20000 }).toEqual([{ bounds: saved, visible: true }]);
+        ({ bounds: w.getBounds(), visible: w.isVisible(), top: w.isAlwaysOnTop() }))), { timeout: 20000 }).toEqual([{ bounds: saved, visible: true, top: false }]);
       return;
     }
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w =>

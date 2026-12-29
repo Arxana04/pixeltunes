@@ -32,7 +32,7 @@ let mainWindow = null;
 let popoverWindow = null;
 let tray = null;
 let isQuitting = false;
-let isAlwaysOnTop = true;
+let isAlwaysOnTop = !isMac;
 let playerScale = 'standard';
 let playerLayoutMode = 'classic';
 
@@ -426,7 +426,7 @@ const preferences = { visible: !isMac, pinned: false, showTitle: false, bounds: 
 let saveTimer, displayTimer, moveTimer, popupRecovery, playerRecovery;
 let suspended = false;
 function suspendWindows() { suspended = true; }
-function resumeWindows() { suspended = false; scheduleRecovery(); }
+function resumeWindows() { suspended = false; scheduleRecovery(); refreshMenuBar(); }
 function canRestore() {
   return !isQuitting && !suspended && !(isMac && app.isHidden());
 }
@@ -806,21 +806,46 @@ function buildTrayMenu() {
   ]);
 }
 
-let trayTimer;
+let trayTimer, titleTimer, repairTimer, trayImage;
+let repairAttempted = false;
 const workspaceObservers = [];
 function trayHasRoom() {
   const bounds = tray.getBounds();
   return widget.rect(bounds) && screen.getAllDisplays().some(d => widget.intersects(bounds, d.bounds));
 }
 function refreshMenuBar() {
+  if (!isMac) return;
   clearTimeout(trayTimer);
+  clearTimeout(repairTimer);
   trayTimer = setTimeout(() => {
     if (isQuitting || suspended) return;
     if (!tray || tray.isDestroyed()) createMenuBar();
     else {
+      tray.setImage(trayImage);
       updateTrayDisplay();
-      if (popupActive() && !trayHasRoom()) popup.close(false);
     }
+    if (trayHasRoom()) {
+      repairAttempted = false;
+      return;
+    }
+    // Let AppKit finish a Space transition and try the compact icon first.
+    tray.setTitle('');
+    if (popupActive()) popup.close(false);
+    repairTimer = setTimeout(() => {
+      if (isQuitting || suspended || popupActive()) return;
+      if (!tray || tray.isDestroyed()) return createMenuBar();
+      if (trayHasRoom()) {
+        repairAttempted = false;
+        return;
+      }
+      // At most one re-registration per outage. Never poll or relaunch the app.
+      if (repairAttempted) return;
+      repairAttempted = true;
+      tray.destroy();
+      tray = null;
+      createMenuBar();
+      tray.setTitle('');
+    }, 1200);
   }, 350);
 }
 function updateTrayDisplay() {
@@ -836,8 +861,8 @@ function updateTrayDisplay() {
     const label = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : chars.join('');
     const title = preferences.showTitle && label ? ` ${currentPlaybackInfo.isPlaying ? '▶' : '❚❚'} ${label}` : '';
     if (tray.getTitle() !== title) tray.setTitle(title);
-    clearTimeout(trayTimer);
-    if (title) trayTimer = setTimeout(() => {
+    clearTimeout(titleTimer);
+    if (title) titleTimer = setTimeout(() => {
       if (!isQuitting && tray && !tray.isDestroyed() && !trayHasRoom()) tray.setTitle('');
     }, 150);
     if (popoverWindow?.isVisible() && popup.state() !== 'INTERACTING') positionPopover();
@@ -999,6 +1024,7 @@ function createMenuBar() {
     systemPreferences.registerDefaults({
       [`NSStatusItem Preferred Position ${macTrayId}`]: 220,
     });
+    trayImage = image;
     tray = new Tray(image, macTrayId);
   } else {
     tray = new Tray(image);
@@ -1243,7 +1269,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (app.isReady()) showPlayer();
+    if (app.isReady()) { showPlayer(); refreshMenuBar(); }
   });
   const displays = ['display-added', 'display-removed', 'display-metrics-changed'];
   const wakes = ['resume', 'unlock-screen'];
@@ -1251,6 +1277,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     isQuitting = true;
     popup.stop();
+    clearTimeout(repairTimer);
+    clearTimeout(titleTimer);
     clearTimeout(trayTimer);
     for (const id of workspaceObservers) systemPreferences.unsubscribeWorkspaceNotification(id);
     clearTimeout(moveTimer);
@@ -1287,6 +1315,7 @@ if (!app.requestSingleInstanceLock()) {
     } catch { }
     restorePreferences();
     createMenuBar();
+    refreshMenuBar();
     for (const name of displays) screen.on(name, scheduleRecovery);
     for (const name of wakes) powerMonitor.on(name, resumeWindows);
     for (const name of pauses) powerMonitor.on(name, suspendWindows);
