@@ -380,6 +380,30 @@ test('tray and widget share playback while hidden and restore independent settin
     await openPopup();
     const capsule = await nextPopup;
     await expect(capsule.getByTitle('Play', { exact: true })).toBeVisible();
+    if (process.platform === 'darwin') {
+      // Count the short sine taps separately in each renderer before music starts.
+      for (const win of [player, capsule]) {
+        await win.evaluate(() => {
+          const start = OscillatorNode.prototype.start;
+          const stop = OscillatorNode.prototype.stop;
+          const starts = new WeakMap<OscillatorNode, number>();
+          (window as any).menuSounds = [];
+          OscillatorNode.prototype.start = function (when = 0) {
+            starts.set(this, when);
+            start.call(this, when);
+          };
+          OscillatorNode.prototype.stop = function (when = 0) {
+            const duration = Math.round(1000 * (when - (starts.get(this) ?? NaN)));
+            if (duration === 15 || duration === 220 || duration === 80) {
+              (window as any).menuSounds.push([this.type, duration]);
+            }
+            stop.call(this, when);
+          };
+        });
+      }
+      await app.evaluate(() => (globalThis as any).tray.emit('click'));
+      await expect.poll(() => player.evaluate(() => (window as any).menuSounds)).toEqual([['sine', 15]]);
+    }
     // macOS may temporarily order an inactive panel out during a Space change.
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows().find(w => w !== (globalThis as any).player)!.hide();
@@ -399,6 +423,10 @@ test('tray and widget share playback while hidden and restore independent settin
     const title = await capsule.locator('span[title]').first().innerText();
     await capsule.getByTitle('Next Track').click();
     await expect(capsule.locator('span[title]').first()).not.toHaveText(title);
+    if (process.platform === 'darwin') {
+      expect(await capsule.evaluate(() => (window as any).menuSounds)).toEqual([['sine',15], ['sine',15]]);
+      expect(await player.evaluate(() => (window as any).menuSounds)).toEqual([['sine',15]]);
+    }
     expect(await app.evaluate(() => {
       const win = (globalThis as any).player;
       return win.isMinimized() || !win.isVisible();

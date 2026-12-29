@@ -690,15 +690,15 @@ function buildTrayMenu() {
     { type: 'separator' },
     {
       label: currentPlaybackInfo.isPlaying ? '❚❚ Pause' : '▶ Play',
-      click: () => forwardAction('toggle'),
+      click: () => forwardAction('toggle', isMac ? { source: 'tray' } : undefined),
     },
     {
       label: '▶▶ Next Track',
-      click: () => forwardAction('next'),
+      click: () => forwardAction('next', isMac ? { source: 'tray' } : undefined),
     },
     {
       label: '◀◀ Previous Track',
-      click: () => forwardAction('previous'),
+      click: () => forwardAction('previous', isMac ? { source: 'tray' } : undefined),
     },
     { type: 'separator' },
     isPlayerActive
@@ -1042,7 +1042,10 @@ function createMenuBar() {
     tray.on('mouse-enter', popup.enter);
     tray.on('mouse-leave', popup.leave);
     // A click in the status item must never latch a hover panel open.
-    tray.on('click', popup.check);
+    tray.on('click', () => {
+      popup.check();
+      if (controllerReady) forwardAction('menu-click');
+    });
   } else {
     tray.on('click', popup.pin);
   }
@@ -1189,8 +1192,9 @@ ipcMain.on('playback:action-send', (event, message) => {
   if (!fromPopup(event) || !message) return;
   const { action, payload } = message;
   if (!widget.validAction(action, payload, currentPlaybackState?.durationMs)) return;
-  forwardAction(action, action === 'volume' ? { volumePercent: payload.volumePercent }
-    : action === 'seek' ? { positionMs: payload.positionMs } : undefined);
+  const value = action === 'volume' ? { volumePercent: payload.volumePercent }
+    : action === 'seek' ? { positionMs: payload.positionMs } : undefined;
+  forwardAction(action, isMac ? { ...value, source: 'popover' } : value);
 });
 ipcMain.on('window:show-player', event => {
   if (!fromPopup(event) && !fromApp(event)) return;

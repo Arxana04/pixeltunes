@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isSoundEffectsEnabled, playClickSound } from '../../shared/services/soundEffects';
 import { RetroCapsuleWidget } from './RetroCapsuleWidget';
 
 export interface SharedPlaybackState {
@@ -86,13 +87,21 @@ export function MenuBarCapsuleView() {
   return (
     <div
       ref={content}
+      onClickCapture={event => {
+        if (event.target instanceof Element && event.target.closest('button') && isSoundEffectsEnabled()) {
+          playClickSound();
+        }
+      }}
       onPointerDownCapture={event => {
         // Capture on the control itself to preserve its click and release outside.
         const control = event.target instanceof Element && event.target.closest('button, input');
         if (control) control.setPointerCapture(event.pointerId);
         else event.currentTarget.setPointerCapture(event.pointerId);
         window.electronAPI?.popupInteraction?.('pointer', true);
-        if (event.target instanceof HTMLInputElement) window.electronAPI?.popupInteraction?.('slider', true);
+        if (event.target instanceof HTMLInputElement) {
+          if (isSoundEffectsEnabled()) playClickSound();
+          window.electronAPI?.popupInteraction?.('slider', true);
+        }
       }}
       onDragStart={() => window.electronAPI?.popupInteraction?.('drag', true)}
       className="w-full flex items-center justify-center bg-transparent select-none p-1"

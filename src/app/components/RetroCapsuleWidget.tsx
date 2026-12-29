@@ -88,7 +88,7 @@ export const RetroCapsuleWidget: React.FC<RetroCapsuleWidgetProps> = ({
             <button
               type="button"
               onClick={(e) => {
-                playClickSound();
+                if (!popup) playClickSound();
                 onOpenSettings(e.currentTarget);
               }}
               className="w-4 h-4 rounded-full bg-[#191244]/15 hover:bg-[#191244] hover:text-white flex items-center justify-center text-[7.5px] text-[#191244] cursor-pointer transition-colors"
@@ -101,7 +101,7 @@ export const RetroCapsuleWidget: React.FC<RetroCapsuleWidgetProps> = ({
             <button
               type="button"
               onClick={() => {
-                playClickSound();
+                if (!popup) playClickSound();
                 onExpand();
               }}
               className="w-4 h-4 rounded-full bg-[#191244]/15 hover:bg-[#191244] hover:text-white flex items-center justify-center text-[8px] text-[#191244] cursor-pointer transition-colors"
@@ -139,7 +139,7 @@ export const RetroCapsuleWidget: React.FC<RetroCapsuleWidgetProps> = ({
               type="button"
               title={label}
               className={`hover:brightness-110 active:translate-y-px ${index === 1 ? 'w-[37px]' : 'w-[34px]'}`}
-              onClick={() => { playClickSound(); run(); }}
+              onClick={() => { if (!popup) playClickSound(); run(); }}
             >
               <TransportIcon action={action} />
             </button>

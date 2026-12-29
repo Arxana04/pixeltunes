@@ -269,10 +269,9 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     }
   };
 
-  const handleTogglePlay = () => {
+  const togglePlayback = (chime: boolean) => {
     const nextPlaying = !isPlaying;
-    if (!nextPlaying) playPauseSound();
-    else playPlaySound();
+    if (chime) nextPlaying ? playPlaySound() : playPauseSound();
 
     if (isSpotifyConnected) {
       return runSpotifyCommand(
@@ -283,19 +282,23 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     lofiEngine.togglePlay();
   };
 
-  const handleNext = () => {
-    playSkipSound();
+  const handleTogglePlay = () => togglePlayback(true);
+
+  const skipNext = () => {
     if (isSpotifyConnected) return runSpotifyCommand(() => nextTrackSpotify());
     setBuiltinStarted(true);
     lofiEngine.nextTrack();
   };
 
-  const handlePrev = () => {
-    playSkipSound();
+  const handleNext = () => { playSkipSound(); return skipNext(); };
+
+  const skipPrevious = () => {
     if (isSpotifyConnected) return runSpotifyCommand(() => previousTrackSpotify());
     setBuiltinStarted(true);
     lofiEngine.previousTrack();
   };
+
+  const handlePrev = () => { playSkipSound(); return skipPrevious(); };
 
   const handleStop = () => {
     playPauseSound();
@@ -328,8 +331,8 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     }
   };
 
-  const handleVolumeChange = (value: number) => {
-    playBlipSound();
+  const handleVolumeChange = (value: number, chime = true) => {
+    if (chime) playBlipSound();
     if (isSpotifyConnected) {
       setOptimisticVolume(value);
       return runSpotifyCommand(
@@ -464,6 +467,10 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
   // Handle media actions triggered from macOS menu bar popover or tray context menu
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onPlaybackAction?.((action, payload) => {
+      // The popover already plays its own tap. Native menu clicks have no renderer.
+      const fromMenu = payload?.source === 'tray' || payload?.source === 'popover';
+      if (action === 'menu-click' || payload?.source === 'tray') playClickSound();
+      if (action === 'menu-click') return;
       if (payload?.widgetRequest) {
         const id = payload.widgetRequest;
         const controls: Record<string, () => void | Promise<boolean>> = {
@@ -513,12 +520,12 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       } else if (action === 'connect') {
         if (layoutMode === 'capsule') onLayoutModeChange?.('classic');
         onOpenSpotifyModal();
-      } else if (action === 'toggle') handleTogglePlay();
-      else if (action === 'next') handleNext();
-      else if (action === 'previous') handlePrev();
+      } else if (action === 'toggle') togglePlayback(!fromMenu);
+      else if (action === 'next') fromMenu ? skipNext() : handleNext();
+      else if (action === 'previous') fromMenu ? skipPrevious() : handlePrev();
       else if (action === 'seek' && typeof payload?.positionMs === 'number') void seekTo(payload.positionMs);
       else if (action === 'volume' && typeof payload?.volumePercent === 'number') {
-        void handleVolumeChange(payload.volumePercent);
+        void handleVolumeChange(payload.volumePercent, !fromMenu);
       } else if (action === 'open-settings') {
         if (layoutMode === 'capsule') onLayoutModeChange?.('classic');
         onOpenSettingsModal(null as any);
