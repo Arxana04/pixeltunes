@@ -2,13 +2,29 @@
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2
 cd "$RUNNER_TEMP"
+# Give the test its own unlocked login-equivalent keychain on this disposable VM.
+key="$RUNNER_TEMP/probe.keychain-db"
+password=$(openssl rand -hex 32)
+security create-keychain -p "$password" "$key"
+security unlock-keychain -p "$password" "$key"
+unset password
+security list-keychains -d user -s "$key" "$HOME/Library/Keychains/login.keychain-db"
+security default-keychain -d user -s "$key"
+cleanup() {
+  security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db"
+  security delete-keychain "$key"
+}
+trap cleanup EXIT
 switch_app() {
   if [[ -n ${current:-} ]]; then mv Probe.app "$current/"; fi
   current=$1
   mv "$current/Probe.app" .
 }
 check() {
-  Probe.app/Contents/MacOS/Probe "$1" "$2" | tee -a probe-results
+  if ! Probe.app/Contents/MacOS/Probe "$1" "$2" | tee -a probe-results; then
+    /usr/bin/log show --last 10s --predicate 'process == "securityd"' --style compact | tail -25
+    exit 1
+  fi
   sleep 1
 }
 switch_app 1
