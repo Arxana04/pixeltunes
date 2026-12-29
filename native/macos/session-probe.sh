@@ -14,5 +14,5 @@ for version in 1 2 3; do
   printf '{"name":"pixel-music-player","version":"1.0.%s","main":"main.cjs"}' "$version" > "$src/package.json"
   cat native/macos/session-probe.cjs > "$src/main.cjs"
   sed -n '/^const tokenEndpoint =/,/^function launchSpotifyInBackground/{ /^function launchSpotifyInBackground/!p; }' electron/main.cjs >> "$src/main.cjs"
-  codesign --force --sign - "$app"
+  codesign --deep --force --sign - "$app"
 done
