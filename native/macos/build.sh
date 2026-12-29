@@ -73,6 +73,7 @@ if [[ "$mode" == full ]]; then
 else
   echo 'Minimal static widget. App Intent metadata is unnecessary.'
 fi
+if [[ "$sign" == - && "$mode" == full ]]; then bash native/macos/auth/build.sh "$contents" "$arch"; fi
 scope=''
 if [[ "$mode" == full && "$sign" == - ]]; then
   scope='<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Application Support/io.github.mxhi04.pixeltunes.widget-dev/</string></array>'

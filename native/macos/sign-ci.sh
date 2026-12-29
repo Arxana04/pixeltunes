@@ -22,6 +22,13 @@ if [[ ${1:-} == --session-prototype ]]; then
   bash tests/mac-session/sign.sh
   exit
 fi
+if [[ ${1:-} == --packaged-session ]]; then
+  shift
+  service="$RUNNER_TEMP"/sessions/production/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc
+  codesign --force --options runtime --timestamp=none --sign "$(cat native/macos/private-signing.sha1)" "$service"
+  codesign -dvvv "$service" 2> "$tmp/info"
+  echo "Production $(grep "^CDHash=" "$tmp/info")"
+fi
 for app in "$@"; do
   bash native/macos/sign-host.sh "$app"
 done

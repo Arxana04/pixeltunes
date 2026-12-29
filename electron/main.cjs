@@ -90,8 +90,18 @@ function getSecureTokenPath() {
   return path.join(app.getPath('userData'), 'spotify_refresh.token');
 }
 
+const macStore = isMac && app.isPackaged &&
+  fs.existsSync(path.join(process.resourcesPath, '../Frameworks/Session.node'))
+  ? require('./mac-session.cjs')(getSecureTokenPath(), loadRefreshToken) : null;
+
 async function saveRefreshToken(session, version) {
   if (version !== sessionVersion) return;
+  if (macStore) {
+    const result = await macStore('save', session);
+    if (!result.ok || version !== sessionVersion) return false;
+    rememberSpotifyClientId(session.clientId);
+    return true;
+  }
   savedSession = session;
   rememberSpotifyClientId(session.clientId);
   if (storageBlocked) return;
@@ -124,6 +134,7 @@ async function loadRefreshToken() {
     // Older releases encrypted the token by itself.
     const session = result.startsWith('{') ? JSON.parse(result) : { refreshToken: result, clientId: lastClientId };
     if (typeof session.refreshToken !== 'string' || !/^[a-f0-9]{32}$/i.test(session.clientId)) return null;
+    if (macStore) return session;
     savedSession = session;
     rememberSpotifyClientId(session.clientId);
     if (shouldReEncrypt) await saveRefreshToken(session, version);
@@ -142,8 +153,9 @@ function clearSession() {
   pendingLogin = null;
   savedSession = null;
   const tokenPath = getSecureTokenPath();
-  fs.rmSync(tokenPath, { force: true });
+  if (!macStore) fs.rmSync(tokenPath, { force: true });
   fs.rmSync(`${tokenPath}.tmp`, { force: true });
+  return macStore ? macStore('logout').then(result => Boolean(result.ok)) : true;
 }
 
 async function requestToken(params, clientId) {
@@ -172,28 +184,38 @@ function performPkceTokenRefresh(rejectedToken) {
   if (!savedSession && storageBlocked) return { error: 'secure_storage_locked' };
   const promise = (async () => {
     try {
-      let session;
-      try {
-        session = await loadRefreshToken();
-      } catch {
+      let session, data;
+      if (macStore) {
+        data = await macStore('refresh');
         if (version !== sessionVersion) return { error: 'session_changed' };
-        storageBlocked = true;
-        return { error: 'secure_storage_locked' };
+        if (data.error === 'secure_storage_locked' || data.error === 'no_refresh_token') {
+          storageBlocked = data.error === 'secure_storage_locked';
+          return data;
+        }
+        if (data.clientId) rememberSpotifyClientId(data.clientId);
+      } else {
+        try {
+          session = await loadRefreshToken();
+        } catch {
+          if (version !== sessionVersion) return { error: 'session_changed' };
+          storageBlocked = true;
+          return { error: 'secure_storage_locked' };
+        }
+        if (!session || version !== sessionVersion) return { error: 'no_refresh_token' };
+        data = await requestToken({
+          grant_type: 'refresh_token', refresh_token: session.refreshToken,
+        }, session.clientId);
       }
-      if (!session || version !== sessionVersion) return { error: 'no_refresh_token' };
-      const data = await requestToken({
-        grant_type: 'refresh_token', refresh_token: session.refreshToken,
-      }, session.clientId);
       if (version !== sessionVersion) return { error: 'session_changed' };
       if (data.error === 'invalid_grant') {
-        clearSession();
+        await clearSession();
         return data;
       }
       if (!data.access_token) {
         retryAfter = Date.now() + (data.delay || 5000);
         return { error: data.error || 'token_request_failed' };
       }
-      if (data.refresh_token && data.refresh_token !== session.refreshToken) await saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
+      if (session && data.refresh_token && data.refresh_token !== session.refreshToken) await saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
       if (version !== sessionVersion) return { error: 'session_changed' };
       cacheAccess(data);
       return { access_token: data.access_token, scope: data.scope, expires_in: data.expires_in, error: data.error };
@@ -361,7 +383,11 @@ function startPersistentAuthServer() {
 
         const version = ++sessionVersion;
         storageBlocked = false;
-        await saveRefreshToken({ clientId: login.clientId, refreshToken: data.refresh_token }, version);
+        const saved = await saveRefreshToken({ clientId: login.clientId, refreshToken: data.refresh_token }, version);
+        if (saved === false && version === sessionVersion) {
+          storageBlocked = true;
+          return finishSpotifyAuth(res, 'unavailable', login);
+        }
         if (version !== sessionVersion) return redirectSpotifyResult(res, 'expired', login);
         cacheAccess(data);
         finishSpotifyAuth(res, 'connected', login, { access_token: data.access_token, scope: data.scope, expires_in: data.expires_in || 3600 });
@@ -1162,7 +1188,7 @@ handle('window:dock-to-menubar', () => {
   return true;
 });
 
-handle('auth:has-session', () => Boolean(savedSession) || fs.existsSync(getSecureTokenPath()));
+handle('auth:has-session', async () => macStore ? Boolean((await macStore('has')).ok) : Boolean(savedSession) || fs.existsSync(getSecureTokenPath()));
 
 handle('auth:login', async (clientId, presentation) => {
   if (!await ensureAuthServerReady()) {
@@ -1209,10 +1235,7 @@ handle('auth:login', async (clientId, presentation) => {
 });
 
 handle('auth:refresh', performPkceTokenRefresh);
-handle('auth:logout', () => {
-  clearSession();
-  return true;
-});
+handle('auth:logout', clearSession);
 handle('spotify:open', openSpotify);
 handle('spotify:launch-background', () => new Promise(launchSpotifyInBackground));
 

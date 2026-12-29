@@ -157,3 +157,29 @@ jobs:
         run: bash native/macos/sign-ci.sh --session-prototype
       - name: Check Keychain persistence, rotation, unauthorized access and logout
         run: bash tests/mac-session/run.sh
+  packaged-session:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[packaged-session]')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci && npm run build
+      - run: bash tests/mac-session/package.sh
+      - name: Sign packaged session fixtures
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh --packaged-session "$RUNNER_TEMP"/sessions/v*/PixelTunes.app
+      - name: Restore through five upgrades and test migration
+        timeout-minutes: 4
+        run: bash tests/mac-session/check-packaged.sh

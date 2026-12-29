@@ -1,5 +1,5 @@
 #!/bin/bash
-# Re-seal only the host that owns Electron safeStorage.
+# Sign the nested Keychain service before sealing its host.
 set -euo pipefail
 app=${1:?Expected a staged Mac app}
 identity=$(cat "$(dirname "$0")/private-signing.sha1")
@@ -9,6 +9,11 @@ codesign --verify --deep --strict "$app"
 info=$(codesign -dv "$app" 2>&1)
 grep -Fxq "Identifier=$bundle" <<<"$info"
 grep -Fxq 'Signature=adhoc' <<<"$info"
+service="$app/Contents/XPCServices/$bundle.auth.xpc"
+if [[ -d "$service" ]]; then
+  codesign --force --options runtime --timestamp=none --sign "$identity" "$service"
+  codesign -dvvv "$service" 2>&1 | grep '^CDHash='
+fi
 requirement="identifier \"$bundle\" and certificate leaf = H\"$identity\""
 codesign --force --sign "$identity" --timestamp=none \
   --preserve-metadata=identifier,entitlements,flags \
