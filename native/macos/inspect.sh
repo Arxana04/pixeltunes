@@ -28,7 +28,7 @@ otool -arch "$arch" -L "$bin" | grep -E 'WidgetKit.framework' || problem 'Widget
 otool -arch "$arch" -L "$bin" | grep -E 'SwiftUI.framework' || problem 'SwiftUI'
 offset=$(otool -arch "$arch" -l "$bin" | awk '/entryoff/{print $2}')
 echo "LC_MAIN entryoff $offset"
-base=$(otool -arch "$arch" -l "$bin" | awk '/segname __TEXT$/{text=1} text && /vmaddr/{print $2; text=0}')
+base=$(otool -arch "$arch" -l "$bin" | awk '/segname __TEXT$/{text=1} text && /vmaddr/ && !seen++{print $2}')
 entry=$(printf '0x%016x' "$((base + offset))")
 echo "Expected extension entry $entry"
 otool -arch "$arch" -Iv "$bin" | awk -v addr="$entry" '
