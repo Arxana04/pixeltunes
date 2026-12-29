@@ -17,7 +17,9 @@ grep -Fxq 'Signature=adhoc' <<<"$info"
 service="$app/Contents/XPCServices/$bundle.auth.xpc"
 if [[ -d "$service" ]]; then
   codesign --force --options runtime --timestamp=none --sign "$identity" "$service"
-  codesign -dvvv "$service" 2>&1 | grep '^CDHash='
+  if [[ ${PT_TEST_CLONES:-} != 1 || "$app" != "${RUNNER_TEMP:-}"/sessions/v[1-6]/PixelTunes.app ]]; then
+    bash "$(dirname "$0")/auth/verify.sh" "$service"
+  fi
 fi
 requirement="identifier \"$bundle\" and certificate leaf = H\"$identity\""
 codesign --force --sign "$identity" --timestamp=none \

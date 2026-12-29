@@ -117,3 +117,30 @@ Self-signing provides no Apple notarization. Use Developer ID for public release
 
 Push a commit containing `[session-check]` to widget-dev/recovery to run
 the isolated three-build Keychain test with simulated Spotify responses.
+
+### Private Mac Spotify sessions
+
+Full private packages use a signed XPC service for the Spotify refresh grant.
+The host supplies the initial grant after PKCE login. The service uses the
+login Keychain and sends subsequent refresh requests only to Spotify. It
+returns short-lived access tokens. Both ends check the peer's bundle ID and
+publisher certificate. The service refuses interactive Keychain operations.
+
+Keep the service independent of the host version. Build with Xcode 16.4.
+The production signature check in `native/macos/auth/verify.sh` rejects a
+different CodeDirectory hash on either architecture. Treat a change as a
+credential migration, including when updating the SDK or signing certificate.
+Never replace a pin simply to make a failing build pass.
+
+Older encrypted profiles can request Keychain approval on the first migration.
+A refusal preserves the encrypted file and stops automatic migration retries
+across restarts. Explicit Spotify reconnection replaces it after successful
+Keychain storage. Logout removes the grant and records an outstanding deletion
+if Keychain is unavailable. An expired or revoked Spotify grant requires login.
+
+Use `[packaged-session]` on widget-dev/recovery for the packaged test. It
+verifies the unmodified production service signature separately. A disposable
+test build substitutes a synthetic response after forming the Spotify POST
+and invokes the main-process session methods instead of launching the UI.
+The test never uploads these packages. Use `[verify-service]` to independently
+cross-compile and verify both production service signatures.

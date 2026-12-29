@@ -26,9 +26,7 @@ if [[ ${1:-} == --check-helpers ]]; then
   for arch in x86_64 arm64; do
     service="$RUNNER_TEMP/$arch/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc"
     codesign --force --options runtime --timestamp=none --sign "$(cat native/macos/private-signing.sha1)" "$service"
-    codesign --verify --strict "$service"
-    codesign -dvvv "$service" 2> "$tmp/info"
-    echo "Production $arch $(grep '^CDHash=' "$tmp/info")"
+    bash native/macos/auth/verify.sh "$service"
   done
   exit
 fi
@@ -37,8 +35,7 @@ if [[ ${1:-} == --packaged-session ]]; then
   export PT_TEST_CLONES=1
   service="$RUNNER_TEMP"/sessions/production/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc
   codesign --force --options runtime --timestamp=none --sign "$(cat native/macos/private-signing.sha1)" "$service"
-  codesign -dvvv "$service" 2> "$tmp/info"
-  echo "Production $(grep "^CDHash=" "$tmp/info")"
+  bash native/macos/auth/verify.sh "$service"
 fi
 for app in "$@"; do
   bash native/macos/sign-host.sh "$app"

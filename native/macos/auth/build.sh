@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
+if [[ ${GITHUB_ACTIONS:-} == true || -d /Applications/Xcode_16.4.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
 contents=$1
 arch=$2
 pin=$(cat native/macos/private-signing.sha1)
