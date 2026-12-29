@@ -242,6 +242,8 @@ private struct Clouds: Shape {
 private struct Square: View {
     let entry: Entry
     @Environment(\.widgetFamily) var family
+    @Environment(\.widgetRenderingMode) private var rendering
+    private var color: Bool { rendering == .fullColor }
     private var small: Bool { family == .systemSmall }
     private var s: Snapshot? { entry.state }
     private var playing: Bool { !entry.stale && s?.status == "playing" }
@@ -272,14 +274,32 @@ private struct Square: View {
         if let url = Bundle.main.url(forResource:name,withExtension:"png"), let image = NSImage(contentsOf:url) { return image }
         return NSImage(size:NSSize(width:1,height:1))
     }
-    private func frameArt(_ u:CGFloat) -> some View {
-        ZStack {
-            StepBox(cut:13*u).fill(dark)
-            StepBox(cut:11*u).fill(blue).padding(1.6*u)
-            StepBox(cut:10*u).fill(light).padding(3.4*u)
-            StepBox(cut:9*u).fill(pink).padding(4.5*u)
-            StepBox(cut:8*u).fill(dark).padding(6*u)
-            StepBox(cut:7*u).fill(surface).padding(7.5*u)
+    // In accented mode the system maps opaque fills to the same tint.
+    // Use translucent faces and explicit contours so symbols remain visible.
+    @ViewBuilder private func artwork(_ image: NSImage, original: Bool = false) -> some View {
+        let picture = Image(nsImage:image).resizable().interpolation(original ? .high : .none)
+        if #available(macOS 15.0, *) {
+            picture.widgetAccentedRenderingMode(.fullColor)
+        } else {
+            picture
+        }
+    }
+    @ViewBuilder private func frameArt(_ u:CGFloat) -> some View {
+        if color {
+            ZStack {
+                StepBox(cut:13*u).fill(dark)
+                StepBox(cut:11*u).fill(blue).padding(1.6*u)
+                StepBox(cut:10*u).fill(light).padding(3.4*u)
+                StepBox(cut:9*u).fill(pink).padding(4.5*u)
+                StepBox(cut:8*u).fill(dark).padding(6*u)
+                StepBox(cut:7*u).fill(surface).padding(7.5*u)
+            }
+        } else {
+            ZStack {
+                StepBox(cut:13*u).fill(.primary.opacity(0.06))
+                StepBox(cut:11*u).fill(.primary.opacity(0.32)).padding(2*u)
+                    .mask(Rectangle().overlay(StepBox(cut:8*u).padding(5*u).blendMode(.destinationOut)).compositingGroup())
+            }
         }
     }
     @ViewBuilder private func source(_ u:CGFloat) -> some View {
@@ -289,7 +309,7 @@ private struct Square: View {
             Link(destination:URL(string:!entry.stale ? "pixeltunes-widget://connect" : "pixeltunes-widget://open")!) {
                 Text(entry.stale ? "Open ↗" : connect ? "Connect" : "Devices")
                     .font(font(8*u)).foregroundStyle(dark).padding(.horizontal,3*u).frame(height:11*u)
-                    .background(StepBox(cut:2*u).fill(pink))
+                    .background(StepBox(cut:2*u).fill(pink.opacity(color ? 1:0.18)))
             }
         } else {
             Text(spotify ? "Spotify" : "Lo-fi").font(font(8*u)).foregroundStyle(light)
@@ -298,12 +318,12 @@ private struct Square: View {
     private func header(_ u:CGFloat) -> some View {
         VStack(spacing:0) {
             HStack(spacing:2*u) {
-                Image(nsImage:asset("icon")).resizable().interpolation(.none).frame(width:13*u,height:13*u)
+                artwork(asset("icon")).frame(width:13*u,height:13*u)
                 Glyph(name:"note").fill(blue).frame(width:8*u,height:8*u)
                 Text("PixelTunes").font(font(11*u)).bold().widgetAccentable()
                 Spacer(minLength:u)
                 source(u)
-            }.padding(.horizontal,6*u).frame(height:16*u).background(dark.opacity(0.48))
+            }.padding(.horizontal,6*u).frame(height:16*u).background(dark.opacity(color ? 0.48:0.08))
             pink.frame(height:1.6*u)
             light.frame(height:u)
             blue.frame(height:1.6*u)
@@ -326,8 +346,7 @@ private struct Square: View {
                 StepBox(cut:6*u).fill(dark)
                 StepBox(cut:5*u).fill(pink).padding(1.3*u)
                 StepBox(cut:4*u).fill(dark).padding(2.8*u)
-                Image(nsImage:entry.image ?? asset("cover")).resizable()
-                    .interpolation(s?.original == true ? .high : .none)
+                artwork(entry.image ?? asset("cover"),original:s?.original == true)
                     .scaledToFit().frame(width:51*u,height:51*u).clipShape(StepBox(cut:3*u))
             }.frame(width:59*u,height:59*u)
             VStack(alignment:.leading,spacing:1.2*u) {
@@ -356,10 +375,10 @@ private struct Square: View {
         let end = min(start.addingTimeInterval(total/1000),Date(timeIntervalSince1970:stamp+240))
         return VStack(spacing:u) {
             ZStack(alignment:.leading) {
-                blue.frame(width:130*u,height:3*u)
+                blue.opacity(color ? 1:0.20).frame(width:130*u,height:3*u)
                 pink.frame(width:w,height:3*u)
                 pink.frame(width:6*u,height:7*u).border(dark,width:u).offset(x:w-3*u)
-            }.background(dark.frame(width:133*u,height:5*u))
+            }.background(dark.opacity(color ? 1:0.08).frame(width:133*u,height:5*u))
             HStack(spacing:0) {
                 if playing && end > entry.date {
                     Text(timerInterval:start...end,countsDown:false).multilineTextAlignment(.leading)
@@ -373,12 +392,17 @@ private struct Square: View {
         let c = secondary ? blue : pink
         return Button(intent:intent) {
             ZStack {
-                StepBox(cut:side*0.2).fill(dark).shadow(color:dark,radius:0,y:side*0.06)
-                StepBox(cut:side*0.16).fill(c).padding(side*0.06)
-                StepBox(cut:side*0.16).fill(dark.opacity(0.38)).padding(side*0.06)
-                StepBox(cut:side*0.16).fill(c).padding(side*0.06).padding(.bottom,side*0.10)
-                Rectangle().fill(.white.opacity(0.6)).frame(width:side*0.6,height:side*0.06).offset(y:-side*0.39)
-                Glyph(name:icon).fill(dark).frame(width:side*0.46,height:side*0.46).offset(y:-side*0.04)
+                if color {
+                    StepBox(cut:side*0.2).fill(dark).shadow(color:dark,radius:0,y:side*0.06)
+                    StepBox(cut:side*0.16).fill(c).padding(side*0.06)
+                    StepBox(cut:side*0.16).fill(dark.opacity(0.38)).padding(side*0.06)
+                    StepBox(cut:side*0.16).fill(c).padding(side*0.06).padding(.bottom,side*0.10)
+                    Rectangle().fill(.white.opacity(0.6)).frame(width:side*0.6,height:side*0.06).offset(y:-side*0.39)
+                } else {
+                    StepBox(cut:side*0.2).fill(c.opacity(secondary ? 0.14:0.28))
+                    Rectangle().fill(.primary.opacity(0.5)).frame(width:side*0.55,height:side*0.05).offset(y:-side*0.4)
+                }
+                Glyph(name:icon).fill(color ? dark:Color.primary).frame(width:side*0.46,height:side*0.46).offset(y:-side*0.04)
                 if icon == "repeat" && s?.repeatMode == "track" { Text("1").font(font(side*0.31)).foregroundStyle(dark) }
             }.frame(width:side,height:side).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.65).accessibilityLabel(Text(icon))
@@ -396,9 +420,9 @@ private struct Square: View {
     }
     private func footer(_ u:CGFloat) -> some View {
         ZStack(alignment:.bottomLeading) {
-            Clouds().fill(light).frame(height:12*u)
-            Clouds().fill(pink).frame(height:9*u)
-            Clouds().fill(blue).frame(height:5*u)
+            Clouds().fill(light.opacity(color ? 1:0.28)).frame(height:12*u)
+            Clouds().fill(pink.opacity(color ? 1:0.40)).frame(height:9*u)
+            Clouds().fill(blue.opacity(color ? 1:0.64)).frame(height:5*u)
             Glyph(name:"star").fill(pink).frame(width:4*u,height:4*u).offset(x:73*u,y:-4*u)
             Glyph(name:"star").fill(light).frame(width:5*u,height:5*u).offset(x:34*u,y:-7*u)
             Glyph(name:"star").fill(pink).frame(width:4*u,height:4*u).offset(x:111*u,y:-8*u)
