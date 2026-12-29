@@ -18,6 +18,10 @@ security import "$tmp/key.p12" -k "$key" -P "$PT_PRIVATE_PASSWORD" -T /usr/bin/c
 unset PT_PRIVATE_P12 PT_PRIVATE_PASSWORD
 rm "$tmp/key.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$key" >/dev/null
+if [[ ${1:-} == --session-prototype ]]; then
+  bash tests/mac-session/sign.sh
+  exit
+fi
 for app in "$@"; do
   bash native/macos/sign-host.sh "$app"
 done

@@ -137,3 +137,19 @@ jobs:
             wait "$pid"
             mv "$app" "$RUNNER_TEMP/$version/"
           done
+  keychain-helper:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[helper-check]')
+    runs-on: macos-26-intel
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash tests/mac-session/prepare.sh
+      - name: Sign one stable helper and six distinct host versions
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh --session-prototype
+      - name: Check Keychain persistence, rotation, unauthorized access and logout
+        run: bash tests/mac-session/run.sh
