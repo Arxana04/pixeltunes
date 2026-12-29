@@ -183,7 +183,7 @@ Invoke-Control '^PixelTunes'
 $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Pin|Connect|Add widget' } | ForEach-Object { Write-Host 'Picker' $_.Current.Name $_.Current.ControlType.ProgrammaticName }
 function Save-Board($stage) {
   Save-Window $board "$stage-board"
-  $capture = Start-Process python.exe -ArgumentList @('native/windows/capture-board.py', ('"' + $board.Current.Name + '"'), "captures/$stage.png") -NoNewWindow -PassThru
+  $capture = Start-Process python.exe -ArgumentList @('native/windows/capture-board.py', $board.Current.NativeWindowHandle, "captures/$stage.png") -NoNewWindow -PassThru
   if (!$capture.WaitForExit(12000)) { $capture.Kill() }
 }
 $dialog = Find-Control '^Add widget$'
@@ -197,5 +197,20 @@ $board = Find-Board
 if (!$board) { Start-Process 'ms-widgets:'; Start-Sleep 10; $board = Find-Board }
 Save-Board pinned
 $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Spotify|failed|error|Ready|track|unavailable' } | ForEach-Object { Write-Host 'Pinned' $_.Current.Name $_.Current.BoundingRectangle }
+if (Find-Control '^Error adding your widget') {
+  Get-Process *Widget*,Provider -ErrorAction SilentlyContinue | ForEach-Object { Write-Host 'Host' $_.Name $_.Id }
+  Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-4); Level=2 } -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.Message.Substring(0,[Math]::Min($_.Message.Length,300)) }
+  Invoke-Control '^Close$'
+  Invoke-Control '^Add widgets?\b'
+  Invoke-Control '^Tips$'
+  $other = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+  if ($other) {
+    $other.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep 8
+    Save-Board comparison
+    Write-Host 'Built-in error' ([bool](Find-Control '^Error adding your widget'))
+  }
+  throw 'PixelTunes pin failed'
+}
 if (!(Find-Control 'Connect Spotify')) { throw 'Missing live Connect Spotify action' }
 Write-Host 'Verified pinned PixelTunes widget'

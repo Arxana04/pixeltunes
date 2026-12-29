@@ -2,7 +2,7 @@
 import sys
 from windows_capture import WindowsCapture
 
-capture = WindowsCapture(cursor_capture=False, window_name=sys.argv[1])
+capture = WindowsCapture(cursor_capture=False, window_hwnd=int(sys.argv[1]))
 
 
 @capture.event
