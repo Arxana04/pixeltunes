@@ -39,6 +39,25 @@ function Find-Control($pattern) {
 function Invoke-Control($pattern) {
   for ($attempt=0; $attempt -lt 10; $attempt++) {
     $control = Find-Control $pattern
+    if ($pattern -match 'Add' -and (Find-Control 'Reinstall Widget Platform Runtime')) {
+      $repair = Find-Control '^Reinstall$'
+      if ($repair -and !$repaired) {
+        Write-Host 'Requesting Widgets runtime repair on disposable hosted VM'
+        $repair.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $repaired = $true
+        Start-Sleep 30
+        Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
+        Start-Process 'ms-widgets:'
+        Start-Sleep 10
+        $script:board = Find-Board
+        if (!$board) { throw 'Widgets board closed after repair' }
+        continue
+      }
+    }
+    if ($pattern -match 'PixelTunes') {
+      $picker = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Add widgets|Widget picker|Pick widgets' } | Select-Object -First 1
+      if ($picker) { $script:board = $picker; $control = Find-Control $pattern }
+    }
     if ($control) { break }
     if ($attempt -eq 3 -and $pattern -match 'Add' -and $protocols -contains 'ms-widgetboard') {
       Start-Process 'ms-widgetboard:'
@@ -49,11 +68,14 @@ function Invoke-Control($pattern) {
   }
   if (!$control) {
     $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } | Select-Object -First 60 | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name }
+    $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { Write-Host 'Window' $_.Current.Name }
+    if (Find-Control 'Reinstall Widget Platform Runtime') { throw 'Windows reports a broken Widget Platform Runtime' }
     throw "Missing Widgets control $pattern"
   }
   $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep 4
 }
+Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 Invoke-Control '^Add widgets?\b|^Customize widgets$'
 Invoke-Control '^PixelTunes'
 if (!(Find-Control 'Connect Spotify')) { throw 'PixelTunes card did not render in the widget picker' }
