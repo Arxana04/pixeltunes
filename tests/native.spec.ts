@@ -66,3 +66,16 @@ test('directional Spotify restrictions and mode flags survive the snapshot', () 
   expect(state).toMatchObject({trackId:'abc',shuffle:true,repeatMode:'context'});
   expect(['next','previous','shuffle','repeat'].map(action=>allowed(action,state))).toEqual([true,false,false,false]);
 });
+
+test('idle and paused Spotify sessions retain supported widget controls', () => {
+  const idle = snapshot({...sample,isPlaying:false,hasTrack:false,deviceState:'available',modesKnown:false});
+  expect(idle).toMatchObject({status:'idle',canToggle:true,canNext:false,canShuffle:false,canRepeat:false});
+  const paused = snapshot({...sample,isPlaying:false,deviceState:'available',original:true});
+  expect(paused).toMatchObject({status:'paused',canToggle:true,canNext:true,canPrevious:true,original:true});
+  expect(snapshot({...sample,isPlaying:false,disallows:{resuming:true}}).canToggle).toBe(false);
+  expect(snapshot({...sample,disallows:{pausing:true}}).canToggle).toBe(false);
+  for (const state of [{restricted:true},{offline:true}]) {
+    for (const action of ['toggle','next','previous','shuffle','repeat'])
+      expect(allowed(action,snapshot({...sample,...state}))).toBe(false);
+  }
+});

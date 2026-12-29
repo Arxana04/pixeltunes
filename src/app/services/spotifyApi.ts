@@ -99,6 +99,60 @@ function pickDevice(devices: SpotifyDevice[], id?: string) {
     available.find((device) => device.type?.toLowerCase() === 'computer') || available[0];
 }
 
+// One reader per signed-in controller. A 204 describes playback, not authorization.
+// Probe missing details sparingly. Never launch a device from background polling.
+export function createPlaybackReader() {
+  let probeAfter = 0;
+  let selected: SpotifyDevice | undefined;
+  let fallback: SpotifyPlaybackState | null = null;
+  return async (): Promise<SpotifyPlaybackState | null> => {
+    const state = await getPlaybackState();
+    const current = state?.device;
+    if (current?.is_restricted || current?.is_private_session) {
+      probeAfter = 0;
+      selected = undefined;
+      fallback = null;
+      return state;
+    }
+    if (current?.is_active && current.id && state?.item) {
+      selected = current;
+      fallback = null;
+      probeAfter = 0;
+      return state;
+    }
+    const probe = Date.now() >= probeAfter;
+    if (probe) {
+      probeAfter = Date.now() + 20000;
+      if (!current?.is_active || !current.id) {
+        const devices = await getDevices();
+        const active = devices.find(d => d.is_active);
+        selected = active ?? pickDevice(devices, current?.id ?? selected?.id ?? undefined) ?? pickDevice(devices);
+      }
+      if (!state?.item) {
+        const detail = await getCurrentlyPlaying();
+        fallback = detail?.item && typeof detail.is_playing === 'boolean' ? detail : null;
+      }
+    }
+    const device = current?.is_active && current.id ? current : selected ?? current;
+    if (state?.item) fallback = null;
+    const detail = state?.item ? state : fallback;
+    if (!device && !detail && !state) return null;
+    return {
+      ...state,
+      device,
+      item: detail?.item ?? null,
+      progress_ms: detail && detail === fallback && detail.is_playing
+        ? Math.min(detail.item?.duration_ms ?? 0, (detail.progress_ms ?? 0) + Math.max(0,Date.now()-(probeAfter-20000)))
+        : detail?.progress_ms ?? state?.progress_ms ?? 0,
+      is_playing: detail?.is_playing ?? state?.is_playing ?? false,
+      actions: detail?.actions ?? state?.actions,
+      repeat_state: state?.repeat_state ?? 'off',
+      shuffle_state: state?.shuffle_state ?? false,
+      modesKnown: Boolean(state && typeof state.shuffle_state === 'boolean' && state.repeat_state),
+    };
+  };
+}
+
 export async function ensureActivePlaybackDevice(deviceId?: string): Promise<SpotifyDevice | null> {
   const target = pickDevice(await getDevices(), deviceId);
   if (target || deviceId || !isAutoLaunchEnabled() || !await launchSpotifyInBackground()) return target ?? null;
@@ -116,14 +170,15 @@ function deviceQuery(deviceId?: string) {
   return deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
 }
 
-export async function play(deviceId?: string): Promise<boolean> {
+export async function play(deviceId?: string, resumeOnly = false): Promise<boolean> {
   try {
-    const device = await ensureActivePlaybackDevice(deviceId);
+    const device = await ensureActivePlaybackDevice(deviceId) ??
+      (deviceId ? await ensureActivePlaybackDevice() : null);
     if (!device) return false;
     const path = `/me/player/play${deviceQuery(device.id ?? undefined)}`;
     const res = await spotifyRequest('PUT', path);
     if (res.ok) return true;
-    if (![404, 400].includes(res.status)) return false;
+    if (resumeOnly || ![404, 400].includes(res.status)) return false;
 
     const liked = await getLikedSongs(10);
     const uris = liked.map((track) => track.uri);

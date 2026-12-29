@@ -15,15 +15,18 @@ function snapshot(s, now = Date.now()) {
   const offline = spotify && s.offline;
   const enabled = !offline && !(spotify && s.restricted);
   const disallow = spotify ? s.disallows ?? {} : {};
+  const deviceState = ['active','available','restricted','unknown'].includes(s.deviceState) ? s.deviceState : 'unknown';
   const canSkip = enabled && s.hasTrack;
+  const canSetMode = enabled && (!spotify ? s.hasTrack : s.modesKnown !== false && (s.hasTrack || deviceState === 'active'));
   return {
+    deviceState, original: s.original === true,
     trackId: typeof s.trackId === 'string' && /^[a-z0-9_-]{1,128}$/i.test(s.trackId) ? s.trackId : '',
     shuffle: s.shuffleState === true, repeatMode: ['track','context'].includes(s.repeatState) ? s.repeatState : 'off',
     connected: spotify, restricted: s.restricted,
     canPrevious: canSkip && !disallow.skipping_prev,
     canNext: canSkip && !disallow.skipping_next,
-    canShuffle: canSkip && !disallow.toggling_shuffle,
-    canRepeat: canSkip && !(s.repeatState === 'context' ? disallow.toggling_repeat_track : disallow.toggling_repeat_context),
+    canShuffle: canSetMode && !disallow.toggling_shuffle,
+    canRepeat: canSetMode && !(s.repeatState === 'context' ? disallow.toggling_repeat_track : disallow.toggling_repeat_context),
     schemaVersion: 1, title: s.hasTrack ? s.title : '', artist: s.hasTrack ? s.artist : '',
     album: s.album, artwork: s.hasTrack ? s.artwork : '', themeId: s.themeId,
     source: spotify ? 'spotify' : s.hasTrack ? 'lofi' : 'none',
@@ -105,6 +108,9 @@ function start(app, dispatch) {
     return state => {
       const next = snapshot(state);
       if (!next) return;
+      // Never flash the bundled fallback while refreshing the same album.
+      if (next.original && next.trackId && last?.original && last.trackId === next.trackId && !next.artwork)
+        next.artwork = last.artwork;
       const elapsed = last ? next.updatedAt-last.updatedAt : 0;
       const changed = !last || Object.keys(next).some(k =>
         !['progressMs','updatedAt'].includes(k) && next[k] !== last[k]) ||

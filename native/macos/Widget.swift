@@ -22,7 +22,8 @@ struct Snapshot: Decodable {
     let title, artist, source, status, themeId, artwork: String
     let isPlaying, canSkip, canToggle: Bool
     let durationMs, progressMs, updatedAt: Double
-    let session, trackId, repeatMode: String?
+    let session, trackId, repeatMode, deviceState: String?
+    let original: Bool?
     let canNext, canPrevious, canShuffle, canRepeat, shuffle, restricted: Bool?
 }
 
@@ -147,10 +148,10 @@ struct Provider: TimelineProvider {
     func read() -> Entry {
         do {
             let s = try readState()
-            let image = Data(base64Encoded:s.artwork).flatMap { NSImage(data:$0) }
+            let image = s.artwork.isEmpty ? nil : Data(base64Encoded:s.artwork).flatMap { NSImage(data:$0) }
             let modified = try storage?.appendingPathComponent("state.json").resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
             let stale = s.status == "closed" || Date().timeIntervalSince(modified ?? .distantPast) > 180
-            log.info("stage=timeline status=\(s.status, privacy: .public) stale=\(stale)")
+            log.info("stage=timeline cover=\(image != nil) status=\(s.status, privacy: .public) stale=\(stale)")
             return Entry(date: Date(),state:s,image:image,stale:stale)
         } catch {
             log.error("stage=read code=\((error as NSError).code)")
@@ -164,12 +165,16 @@ struct Provider: TimelineProvider {
         if !first.stale {
             // Freeze even if the host crashes and WidgetKit defers the next reload.
             if let state = first.state, state.status == "playing" {
-                for delta in stride(from:15,to:240,by:15) {
+                for delta in stride(from:10,to:240,by:10) {
                     guard state.progressMs + Double(delta)*1000 < state.durationMs else { break }
                     entries.append(Entry(date:first.date.addingTimeInterval(Double(delta)),state:state,image:first.image,stale:false))
                 }
             }
-            entries.append(Entry(date:first.date.addingTimeInterval(240), state:first.state, image:first.image, stale:true))
+            // Never synthesize a host outage just because macOS defers a refresh.
+            // Trust the on-disk heartbeat on the next read and freeze elapsed time at the deadline.
+            if first.state?.status == "playing" {
+                entries.append(Entry(date:first.date.addingTimeInterval(240), state:first.state, image:first.image, stale:false))
+            }
         }
         completion(Timeline(entries:entries,policy:.after(first.date.addingTimeInterval(150))))
     }
@@ -207,7 +212,7 @@ private struct Glyph: Shape {
         case "repeat": rows = [4,255,390,256,0,1,195,510,64]
         case "star": rows = [0,16,16,56,254,56,16,16,0]
         case "moon": rows = [112,24,12,6,6,262,398,252,120]
-        case "spotify": rows = [124,254,259,508,263,504,387,252,124]
+        case "spotify": rows = [124,254,263,505,271,499,391,242,124]
         default: rows = [31,31,17,17,17,119,247,112,0]
         }
         var path = Path()
@@ -257,9 +262,9 @@ private struct Square: View {
     private var status: String {
         if entry.stale { return "Unavailable" }
         if s?.status == "offline" { return "Offline" }
-        if s?.restricted == true { return "Check device" }
+        if s?.restricted == true { return "Restricted" }
         if s?.status == "disconnected" { return "Disconnected" }
-        if s?.status == "idle" { return "No track" }
+        if s?.status == "idle" { return s?.deviceState == "available" ? "Ready" : "Idle" }
         return playing ? "Playing" : "Paused"
     }
     private func font(_ size:CGFloat) -> Font { .custom("PixelifySans-Regular",fixedSize:size) }
@@ -269,56 +274,75 @@ private struct Square: View {
     }
     private func frameArt(_ u:CGFloat) -> some View {
         ZStack {
-            StepBox(cut:10*u).fill(dark)
-            StepBox(cut:9*u).fill(blue).padding(1.5*u)
-            StepBox(cut:8*u).fill(pink).padding(3*u)
-            StepBox(cut:7*u).fill(dark).padding(4.5*u)
-            StepBox(cut:6*u).fill(dark).padding(6*u)
-            StepBox(cut:6*u).fill(surface).padding(6*u)
+            StepBox(cut:13*u).fill(dark)
+            StepBox(cut:11*u).fill(blue).padding(1.6*u)
+            StepBox(cut:10*u).fill(light).padding(3.4*u)
+            StepBox(cut:9*u).fill(pink).padding(4.5*u)
+            StepBox(cut:8*u).fill(dark).padding(6*u)
+            StepBox(cut:7*u).fill(surface).padding(7.5*u)
+        }
+    }
+    @ViewBuilder private func source(_ u:CGFloat) -> some View {
+        let connect = s?.status == "disconnected"
+        let recovery = entry.stale || connect || s?.status == "idle" || s?.restricted == true
+        if recovery {
+            Link(destination:URL(string:!entry.stale ? "pixeltunes-widget://connect" : "pixeltunes-widget://open")!) {
+                Text(entry.stale ? "Open ↗" : connect ? "Connect" : "Devices")
+                    .font(font(8*u)).foregroundStyle(dark).padding(.horizontal,3*u).frame(height:11*u)
+                    .background(StepBox(cut:2*u).fill(pink))
+            }
+        } else {
+            Text(spotify ? "Spotify" : "Lo-fi").font(font(8*u)).foregroundStyle(light)
         }
     }
     private func header(_ u:CGFloat) -> some View {
         VStack(spacing:0) {
             HStack(spacing:2*u) {
-                Image(nsImage:asset("icon")).resizable().interpolation(.none).frame(width:12*u,height:12*u)
+                Image(nsImage:asset("icon")).resizable().interpolation(.none).frame(width:13*u,height:13*u)
                 Glyph(name:"note").fill(blue).frame(width:8*u,height:8*u)
                 Text("PixelTunes").font(font(11*u)).bold().widgetAccentable()
-                Spacer(minLength:0)
-                Text(spotify ? "Spotify" : "Lo-fi").font(font(8*u)).foregroundStyle(blue)
-            }.padding(.horizontal,5*u).frame(height:16*u).background(dark.opacity(0.42))
+                Spacer(minLength:u)
+                source(u)
+            }.padding(.horizontal,6*u).frame(height:16*u).background(dark.opacity(0.48))
+            pink.frame(height:1.6*u)
             light.frame(height:u)
-            blue.frame(height:1.5*u)
+            blue.frame(height:1.6*u)
             dark.frame(height:u)
-        }.frame(width:148*u).clipShape(StepBox(cut:4*u))
+        }.lineLimit(1).minimumScaleFactor(0.8).frame(width:145*u).clipShape(StepBox(cut:4*u))
+    }
+    private func equalizer(_ u:CGFloat) -> some View {
+        HStack(alignment:.bottom,spacing:1.5*u) {
+            ForEach(0..<13,id:\.self) { i in
+                let count = playing ? [2,3,6,2,3,5,7,3,2,2,5,3,2][i] : [1,2,3,1,2,3,4,2,1,2,3,2,1][i]
+                VStack(spacing:0.55*u) {
+                    ForEach(0..<count,id:\.self) { _ in Rectangle().frame(width:3.4*u,height:1.25*u) }
+                }
+            }
+        }.foregroundStyle(pink).opacity(playing ? 1:0.64).accessibilityHidden(true)
     }
     private func info(_ u:CGFloat) -> some View {
         HStack(spacing:6*u) {
             ZStack {
                 StepBox(cut:6*u).fill(dark)
-                StepBox(cut:5*u).fill(light).padding(u)
-                StepBox(cut:4*u).fill(dark).padding(2*u)
-                Image(nsImage:entry.image ?? asset("cover")).resizable().interpolation(.none)
-                    .scaledToFill().frame(width:51*u,height:51*u).clipShape(StepBox(cut:3*u))
-            }.frame(width:57*u,height:57*u)
-            VStack(alignment:.leading,spacing:2*u) {
+                StepBox(cut:5*u).fill(pink).padding(1.3*u)
+                StepBox(cut:4*u).fill(dark).padding(2.8*u)
+                Image(nsImage:entry.image ?? asset("cover")).resizable()
+                    .interpolation(s?.original == true ? .high : .none)
+                    .scaledToFit().frame(width:51*u,height:51*u).clipShape(StepBox(cut:3*u))
+            }.frame(width:59*u,height:59*u)
+            VStack(alignment:.leading,spacing:1.2*u) {
                 HStack(spacing:3*u) {
-                    Glyph(name:spotify ? "spotify" : "note").fill(spotify ? .green : pink).frame(width:8*u,height:8*u)
-                    Text(status).font(font((small ? 9 : 7)*u)).foregroundStyle(light)
+                    Glyph(name:spotify ? "spotify" : "note").fill(spotify ? .green : pink).frame(width:9*u,height:9*u)
+                    Text(status).font(font((small ? 9 : 7)*u)).foregroundStyle(light).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Text(s?.title.isEmpty == false ? s?.title ?? "" : "PixelTunes")
-                    .font(font((small ? 11 : 10)*u)).bold().lineLimit(2).minimumScaleFactor(0.86)
-                Text(s?.artist.isEmpty == false ? s?.artist ?? "" : spotify ? "Select a song" : "Lo-fi radio")
-                    .font(font((small ? 9 : 8)*u)).foregroundStyle(light).lineLimit(1)
+                    .font(font((small ? 11.5 : 10)*u)).bold().lineLimit(2).minimumScaleFactor(0.78)
+                    .frame(maxHeight:22*u,alignment:.leading)
+                Text(s?.artist.isEmpty == false ? s?.artist ?? "" : spotify ? "Resume music" : "Lo-fi radio")
+                    .font(font((small ? 9 : 8)*u)).foregroundStyle(light).lineLimit(1).minimumScaleFactor(0.82)
                 Spacer(minLength:0)
-                HStack(alignment:.bottom,spacing:1.6*u) {
-                    ForEach(0..<13,id:\.self) { i in
-                        let count = playing ? [2,3,6,2,3,5,7,3,2,2,5,3,2][i] : 1+i%2
-                        VStack(spacing:0.6*u) {
-                            ForEach(0..<count,id:\.self) { _ in Rectangle().frame(width:3.2*u,height:u) }
-                        }
-                    }
-                }.foregroundStyle(pink).opacity(playing ? 1:0.45).accessibilityHidden(true)
-            }.frame(width:70*u,height:54*u,alignment:.topLeading)
+                equalizer(u)
+            }.frame(width:68*u,height:57*u,alignment:.topLeading)
         }
     }
     private func clock(_ ms:Double) -> String { String(format:"%d:%02d",Int(ms/60000),Int(ms/1000)%60) }
@@ -334,14 +358,14 @@ private struct Square: View {
             ZStack(alignment:.leading) {
                 blue.frame(width:130*u,height:3*u)
                 pink.frame(width:w,height:3*u)
-                light.frame(width:5*u,height:6*u).border(dark,width:u).offset(x:w-2.5*u)
+                pink.frame(width:6*u,height:7*u).border(dark,width:u).offset(x:w-3*u)
             }.background(dark.frame(width:133*u,height:5*u))
             HStack(spacing:0) {
                 if playing && end > entry.date {
                     Text(timerInterval:start...end,countsDown:false).multilineTextAlignment(.leading)
-                } else { Text(clock(value)) }
+                } else { Text(total > 0 ? clock(value) : "–:––") }
                 Spacer(minLength:0)
-                Text(clock(total))
+                Text(total > 0 ? clock(total) : "–:––")
             }.font(font((small ? 9 : 7)*u)).frame(width:132*u,height:9*u)
         }
     }
@@ -349,61 +373,48 @@ private struct Square: View {
         let c = secondary ? blue : pink
         return Button(intent:intent) {
             ZStack {
-                StepBox(cut:side*0.2).fill(dark)
+                StepBox(cut:side*0.2).fill(dark).shadow(color:dark,radius:0,y:side*0.06)
                 StepBox(cut:side*0.16).fill(c).padding(side*0.06)
-                StepBox(cut:side*0.16).fill(dark.opacity(0.3)).padding(side*0.06)
+                StepBox(cut:side*0.16).fill(dark.opacity(0.38)).padding(side*0.06)
                 StepBox(cut:side*0.16).fill(c).padding(side*0.06).padding(.bottom,side*0.10)
                 Rectangle().fill(.white.opacity(0.6)).frame(width:side*0.6,height:side*0.06).offset(y:-side*0.39)
-                Glyph(name:icon).fill(dark).frame(width:side*0.43,height:side*0.43).offset(y:-side*0.04)
+                Glyph(name:icon).fill(dark).frame(width:side*0.46,height:side*0.46).offset(y:-side*0.04)
                 if icon == "repeat" && s?.repeatMode == "track" { Text("1").font(font(side*0.31)).foregroundStyle(dark) }
             }.frame(width:side,height:side).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.48).accessibilityLabel(Text(icon))
+        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.65).accessibilityLabel(Text(icon))
     }
-    @ViewBuilder private func controls(_ u:CGFloat) -> some View {
-        if entry.stale || s == nil || s?.status == "idle" || s?.restricted == true {
-            Link(destination:URL(string:"pixeltunes-widget://open")!) {
-                Text("Open PixelTunes").font(font(10*u)).foregroundStyle(dark)
-                    .frame(width:112*u,height:21*u).background(StepBox(cut:3*u).fill(pink))
-            }
-        } else {
-            HStack(spacing:(small ? 7:5)*u) {
-                if s?.status == "disconnected" {
-                    Link(destination:URL(string:"pixeltunes-widget://connect")!) {
-                        Text("Connect Spotify").font(font(9*u)).foregroundStyle(dark)
-                            .frame(width:88*u,height:20*u).background(StepBox(cut:3*u).fill(blue))
-                    }
-                } else {
-                    if !small { key(ShuffleIntent(),"shuffle",s?.canShuffle == true,20*u,s?.shuffle != true) }
-                    key(PreviousTrackIntent(),"previous",s?.canPrevious == true,(small ? 23:20)*u)
-                }
-                key(PlayPauseIntent(),playing ? "pause":"play",s?.canToggle == true,(small ? 31:28)*u)
-                if s?.status != "disconnected" {
-                    key(NextTrackIntent(),"next",s?.canNext == true,(small ? 23:20)*u)
-                    if !small { key(RepeatIntent(),"repeat",s?.canRepeat == true,20*u,s?.repeatMode == "off") }
-                }
-            }
+    private func controls(_ u:CGFloat) -> some View {
+        let live = !entry.stale && s?.status != "offline"
+        let side = (small ? 22 : 20)*u
+        return HStack(spacing:(small ? 9:5)*u) {
+            if !small { key(ShuffleIntent(),"shuffle",live && s?.canShuffle == true,side,s?.shuffle != true) }
+            key(PreviousTrackIntent(),"previous",live && s?.canPrevious == true,side)
+            key(PlayPauseIntent(),playing ? "pause":"play",live && s?.canToggle == true,side*1.4)
+            key(NextTrackIntent(),"next",live && s?.canNext == true,side)
+            if !small { key(RepeatIntent(),"repeat",live && s?.canRepeat == true,side,s?.repeatMode != "track" && s?.repeatMode != "context") }
         }
     }
     private func footer(_ u:CGFloat) -> some View {
         ZStack(alignment:.bottomLeading) {
-            Clouds().fill(light).frame(height:11*u)
-            Clouds().fill(pink).frame(height:8*u)
-            Clouds().fill(blue).frame(height:4*u)
+            Clouds().fill(light).frame(height:12*u)
+            Clouds().fill(pink).frame(height:9*u)
+            Clouds().fill(blue).frame(height:5*u)
+            Glyph(name:"star").fill(pink).frame(width:4*u,height:4*u).offset(x:73*u,y:-4*u)
             Glyph(name:"star").fill(light).frame(width:5*u,height:5*u).offset(x:34*u,y:-7*u)
             Glyph(name:"star").fill(pink).frame(width:4*u,height:4*u).offset(x:111*u,y:-8*u)
             Glyph(name:"moon").fill(light).frame(width:11*u,height:11*u).offset(x:121*u,y:-2*u)
-        }.frame(width:143*u).accessibilityHidden(true)
+        }.frame(width:140*u).clipShape(StepBox(cut:2*u)).accessibilityHidden(true)
     }
     var body: some View {
         GeometryReader { box in
             let u = min(box.size.width,box.size.height)/160
             ZStack {
                 frameArt(u)
-                header(u).position(x:80*u,y:16*u)
-                info(u).position(x:80*u,y:58*u)
-                progress(u).position(x:80*u,y:98*u)
+                header(u).position(x:80*u,y:18*u)
+                info(u).position(x:80*u,y:60*u)
+                progress(u).position(x:80*u,y:99*u)
                 controls(u).position(x:80*u,y:123*u)
-                footer(u).position(x:80*u,y:147*u)
+                footer(u).position(x:80*u,y:146*u)
             }.frame(width:160*u,height:160*u).foregroundStyle(light)
              .frame(width:box.size.width,height:box.size.height)
         }.containerBackground(dark,for:.widget)

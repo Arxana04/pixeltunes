@@ -248,7 +248,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   };
 
-  const runSpotifyCommand = async (command: () => Promise<boolean>, onFail?: () => void) => {
+  const runSpotifyCommand = async (command: () => Promise<boolean>, onFail?: () => void, widget = false) => {
     if (commandPending.current) return false;
     commandPending.current = true;
     setStatus('');
@@ -257,7 +257,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       if (!ok) {
         setStatus('Spotify could not complete this action. Check your Premium account and playback device.');
         onFail?.();
-      } else {
+      } else if (!widget) {
         setTimeout(() => { void onPollSpotify?.(); }, 200);
       }
       return ok;
@@ -396,7 +396,10 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
   const [thumb, setThumb] = useState({key:'',png:''});
   const [coverOffset, setCoverOffset] = useState(0);
   const trackId = activeSpotifyItem?.id ?? localTrack?.id ?? '';
-  const artKey = JSON.stringify([trackId,currentTitle,currentArtist,artMode,albumArtUrl,pixelResolution,theme.id,coverOffset]);
+  const original = isSpotifyConnected && artMode === 'pixelArt' && window.electronAPI?.nativePlatform === 'darwin';
+  const covers = useRef(new Map<string,string>());
+  const artKey = original ? 'spotify:'+trackId :
+    JSON.stringify([trackId,currentTitle,currentArtist,artMode,albumArtUrl,pixelResolution,theme.id,coverOffset]);
   const artwork = thumb.key === artKey ? thumb.png : '';
   const [offline, setOffline] = useState(!navigator.onLine);
   useEffect(() => {
@@ -414,15 +417,27 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
   useEffect(() => setCoverOffset(0), [trackId, currentTitle, currentArtist]);
   useEffect(() => {
     if (!window.electronAPI?.nativePlatform || !trackId) return;
+    const cached = covers.current.get(artKey);
+    if (cached) { setThumb({key:artKey,png:cached}); return; }
     let active = true;
-    void widgetCover(currentTitle,currentArtist,artMode,albumArtUrl,pixelResolution > 0,coverOffset,{
+    void widgetCover(currentTitle,currentArtist,artMode,albumArtUrl,!original && pixelResolution > 0,coverOffset,{
       navy:theme.accentNavy, pink:theme.accentPink, periwinkle:theme.accentPeriwinkle, cream:'#fffdf5'
-    }).then(png => { if (active) setThumb({key:artKey,png}); }).catch(() => {});
+    }).then(png => {
+      if (!active || !png) return;
+      if (covers.current.size >= 12) covers.current.delete(covers.current.keys().next().value!);
+      covers.current.set(artKey,png);
+      setThumb({key:artKey,png});
+    }).catch(() => {});
     return () => { active = false; };
-  }, [artKey]);
+  }, [artKey,albumArtUrl,offline]);
   const disallows = spotifyPlayback?.actions?.disallows;
   const device = spotifyPlayback?.device;
-  const restricted = isSpotifyConnected && (!device?.id || !device.is_active || device.is_restricted);
+  const restricted = isSpotifyConnected && Boolean(device?.is_restricted || device?.is_private_session);
+  const modesKnown = spotifyPlayback?.modesKnown !== false;
+  const deviceState = !isSpotifyConnected ? 'local' : restricted ? 'restricted' :
+    device?.is_active || isPlaying ? 'active' : device?.id ? 'available' : 'unknown';
+  const currentState = useRef(spotifyPlayback);
+  currentState.current = spotifyPlayback;
   // Synchronize playback info with macOS menu bar tray item & MenuBar popover
   useEffect(() => {
     const cleanTitle = currentTitle === 'NOTHING PLAYING' ? '' : currentTitle;
@@ -430,7 +445,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
 
     if (window.electronAPI?.broadcastPlaybackState) {
       window.electronAPI.broadcastPlaybackState({
-        trackId, disallows, themeId: theme.id, artwork, offline, restricted, hasTrack: Boolean(cleanTitle),
+        trackId, disallows, deviceState, modesKnown, original, themeId: theme.id, artwork, offline, restricted, hasTrack: Boolean(cleanTitle),
         title: cleanTitle || 'PixelTunes',
         artist: cleanArtist || 'Ready to Play',
         album: currentAlbum || '',
@@ -444,7 +459,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
         isSpotifyConnected,
       });
     }
-  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected, theme.id, artwork, offline, restricted, trackId, disallows]);
+  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected, theme.id, artwork, offline, restricted, trackId, disallows, deviceState, modesKnown, original]);
 
   // Handle media actions triggered from macOS menu bar popover or tray context menu
   useEffect(() => {
@@ -459,13 +474,36 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
           let ok = false;
           try {
             if (Object.prototype.hasOwnProperty.call(controls, action) && !restricted && !(offline && isSpotifyConnected)) {
-              const result = await controls[action]();
-              ok = isSpotifyConnected ? result === true :
-                action !== 'toggle' || lofiEngine.getIsPlaying() !== isPlaying;
-              if (isSpotifyConnected && ok) {
-                // Wait for the existing poll to reconcile remote playback before a second press.
-                await new Promise(resolve => setTimeout(resolve, 200));
-                await onPollSpotify?.();
+              if (!isSpotifyConnected) {
+                await controls[action]();
+                ok = action !== 'toggle' || lofiEngine.getIsPlaying() !== isPlaying;
+              } else {
+                const target = device?.id ?? undefined;
+                const repeat = repeatState === 'off' ? 'context' : repeatState === 'context' ? 'track' : 'off';
+                const methods: Record<string, () => Promise<boolean>> = {
+                  toggle: () => isPlaying ? pauseSpotify(target) : playSpotify(target,true),
+                  previous: () => previousTrackSpotify(target),
+                  next: () => nextTrackSpotify(target),
+                  shuffle: () => toggleShuffleSpotify(!shuffleState,target),
+                  repeat: () => setRepeatModeSpotify(repeat,target),
+                };
+                if (await runSpotifyCommand(methods[action], undefined, true)) {
+                  // HTTP 204 means accepted. Reconcile with the same player poll before
+                  // acknowledging and advancing the serial widget queue.
+                  for (const delay of [250,550,1000]) {
+                    await new Promise(resolve => setTimeout(resolve,delay));
+                    await onPollSpotify?.();
+                    await new Promise(resolve => setTimeout(resolve,40));
+                    const confirmed = currentState.current;
+                    if (!confirmed) continue;
+                    ok = action === 'toggle' ? confirmed.is_playing !== isPlaying :
+                      action === 'shuffle' ? confirmed.shuffle_state !== shuffleState :
+                      action === 'repeat' ? confirmed.repeat_state === repeat :
+                      Boolean(confirmed.item && (confirmed.item.id !== trackId ||
+                        (progressMs > 1500 && confirmed.progress_ms < 1500)));
+                    if (ok) break;
+                  }
+                }
               }
               // Let React publish the controller update before the next queued press.
               await new Promise(resolve => setTimeout(resolve, 40));

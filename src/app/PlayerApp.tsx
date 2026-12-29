@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { RetroWindow } from './components/RetroWindow';
 import { SpotifyModal } from './components/SpotifyModal';
@@ -10,7 +10,7 @@ import { THEMES } from '../types/theme';
 import { PLAYER_SCALES, SCALES, PlayerScale, PlayerLayoutMode, PLAYER_LAYOUT_MODES } from '../types/scale';
 import { SpotifyPlaybackState } from '../types/spotify';
 import {
-  getPlaybackState,
+  getPlaybackState, createPlaybackReader,
   getStoredUserName,
   clearSpotifyAuth,
   validateSpotifyToken,
@@ -182,11 +182,14 @@ export function App() {
     };
   }, [connect, isElectron]);
 
+  const readPlayback = useMemo(() =>
+    isSpotifyConnected && window.electronAPI?.nativePlatform === 'darwin'
+      ? createPlaybackReader() : getPlaybackState, [isSpotifyConnected]);
   const pollSpotify = useCallback(() => {
     if (!isSpotifyConnected) return Promise.resolve();
     if (pendingPoll.current) return pendingPoll.current;
     const version = session.current;
-    const request = getPlaybackState().then((state) => {
+    const request = readPlayback().then((state) => {
       if (version === session.current) setSpotifyPlayback(state);
     }).catch(() => {
       // Keep the last confirmed state during a temporary network failure or rate limit.
@@ -195,7 +198,7 @@ export function App() {
     });
     pendingPoll.current = request;
     return request;
-  }, [isSpotifyConnected]);
+  }, [isSpotifyConnected, readPlayback]);
 
   useEffect(() => {
     if (!isSpotifyConnected) return;

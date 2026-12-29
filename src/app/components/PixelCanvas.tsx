@@ -612,7 +612,11 @@ export async function widgetCover(title:string, artist:string, mode:PixelCanvasP
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
   ctx.imageSmoothingEnabled = true;
-  if (image.naturalWidth) ctx.drawImage(image,0,0,side,side);
+  if (image.naturalWidth && image.naturalHeight) {
+    const scale = side / Math.max(image.naturalWidth,image.naturalHeight);
+    const w = image.naturalWidth*scale, h = image.naturalHeight*scale;
+    ctx.drawImage(image,(side-w)/2,(side-h)/2,w,h);
+  } else if (album && !pixelated) return '';
   else if (album) drawSynthwaveLandscape(ctx,side,side,title+artist);
   else if (mode === 'cassette') drawCassetteTape(ctx,side,side,1,false);
   else if (cover.type === 'canvas_synthwave') drawSynthwaveScene(ctx,side,side,1,false,title+artist);
