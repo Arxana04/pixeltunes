@@ -1055,6 +1055,26 @@ ipcMain.on('window:set-size', (event, dimensions) => {
 });
 
 let publishNative;
+const widgetRequests = new Map();
+ipcMain.on('native:result', (event, id, ok) => {
+  if (fromApp(event)) widgetRequests.get(id)?.(ok === true);
+});
+function nativeCommand(action, id) {
+  if (action === 'connect') showPlayer();
+  if (!id) return forwardAction(action);
+  if (!controllerReady || !mainWindow || mainWindow.webContents.isCrashed()) return false;
+  return new Promise(resolve => {
+    const finish = ok => {
+      clearTimeout(timer);
+      widgetRequests.delete(id);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 8000);
+    widgetRequests.set(id, finish);
+    forwardAction(action, {widgetRequest:id});
+  });
+}
+
 ipcMain.on('native:platform', event => {
   event.returnValue = fromApp(event) && publishNative ? process.platform : '';
 });
@@ -1214,11 +1234,16 @@ if (!app.requestSingleInstanceLock()) {
     if (!tray && !isMac) app.quit();
   });
 
+  let widgetURL;
+  app.on('open-url', (event, url) => {
+    if (!['pixeltunes-widget://open','pixeltunes-widget://connect'].includes(url)) return;
+    event.preventDefault();
+    if (!mainWindow) { widgetURL = url; return; }
+    showPlayer();
+    if (url.endsWith('connect')) forwardAction('connect');
+  });
   app.whenReady().then(async () => {
-    publishNative = require('./native.cjs').start(app, action => {
-      if (action === 'connect') showPlayer();
-      forwardAction(action);
-    });
+    publishNative = require('./native.cjs').start(app, nativeCommand);
     try {
       const configured = fs.readFileSync(getSpotifyClientIdPath(), 'utf8').trim();
       if (/^[a-f0-9]{32}$/i.test(configured)) lastClientId = configured;
@@ -1245,7 +1270,8 @@ if (!app.requestSingleInstanceLock()) {
     await authServerReady;
     createWindow();
     if (!isMac && preferences.pinned) popup.pin();
-    else if (preferences.visible) showPlayer();
+    else if (preferences.visible || widgetURL) showPlayer();
+    if (widgetURL?.endsWith('connect')) forwardAction('connect');
     app.on('activate', () => {
       if (!popupActive()) showPlayer();
     });

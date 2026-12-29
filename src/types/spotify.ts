@@ -54,6 +54,7 @@ export interface SpotifyEpisode {
 }
 
 export interface SpotifyPlaybackState {
+  actions?: { disallows?: Record<string,boolean> };
   device: SpotifyDevice;
   repeat_state: 'off' | 'track' | 'context';
   shuffle_state: boolean;

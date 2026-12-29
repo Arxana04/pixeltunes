@@ -21,6 +21,7 @@ export interface ElectronAPI {
   dockToMenuBar?: () => Promise<boolean>;
   setLayoutMode?: (mode: PlayerLayoutMode) => void;
   onLayoutModeChanged?: (callback: (mode: PlayerLayoutMode) => void) => () => void;
+  widgetResult?: (id:string, ok:boolean) => void;
   playbackReady?: () => void;
   broadcastPlaybackState?: (state: any) => void;
   onPlaybackStateSync?: (callback: (state: any) => void) => () => void;

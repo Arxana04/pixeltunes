@@ -22,3 +22,47 @@ test('native transport follows playback capabilities', () => {
   expect(allowed('open-settings',snapshot(sample))).toBe(false);
   expect(allowed('connect',snapshot({...sample,isSpotifyConnected:false,hasTrack:false}))).toBe(true);
 });
+
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+const {atomic,listen} = createRequire(import.meta.url)('../electron/widgetQueue.cjs');
+
+test('widget queue serializes bursts and waits for confirmation', async () => {
+  const root = mkdtempSync(join(tmpdir(),'pixel-commands-'));
+  const dir = join(root,'commands');
+  mkdirSync(dir);
+  const now = Date.now();
+  function put(action:string, index:number, created=now, id:string=randomUUID()) {
+    atomic(join(dir,`${created*1000+index}-${id}.json`),{action,id,created,expires:created+15000,session:'active'});
+    return join(dir,id+'.ack');
+  }
+  const previous = put('previous',2);
+  const next = put('next',1);
+  const expired = put('toggle',0,now-16000);
+  const invalid = put('shell',3);
+  const calls:string[] = [];
+  let release!: (ok:boolean)=>void;
+  const waitForPlayer = new Promise<boolean>(resolve => { release = resolve; });
+  const stop = listen(root,(action:string) => allowed(action,snapshot(sample)),async (action:string) => {
+    calls.push(action);
+    return action === 'next' ? waitForPlayer : false;
+  },()=>{});
+  try {
+    expect(calls).toEqual(['next']);
+    expect(existsSync(next)).toBe(false);
+    release(true);
+    await expect.poll(()=>existsSync(invalid)).toBe(true);
+    const result = (file:string)=>JSON.parse(readFileSync(file,'utf8')).result;
+    expect([next,previous,expired,invalid].map(result)).toEqual(['ok','rejected','expired','unavailable']);
+    expect(calls).toEqual(['next','previous']);
+  } finally { stop(); rmSync(root,{recursive:true,force:true}); }
+});
+
+test('directional Spotify restrictions and mode flags survive the snapshot', () => {
+  const state=snapshot({...sample,trackId:'abc',shuffleState:true,repeatState:'context',
+    disallows:{skipping_prev:true,toggling_shuffle:true,toggling_repeat_track:true}});
+  expect(state).toMatchObject({trackId:'abc',shuffle:true,repeatMode:'context'});
+  expect(['next','previous','shuffle','repeat'].map(action=>allowed(action,state))).toEqual([true,false,false,false]);
+});

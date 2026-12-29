@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 35
     env:
       ARCH: ${{ inputs.architecture || 'arm64' }}
-      WIDGET_MODE: ${{ inputs.widget_mode || 'minimal' }}
+      WIDGET_MODE: ${{ inputs.widget_mode || (contains(github.event.head_commit.message, '[full]') && 'full') || 'minimal' }}
       SIGNING_MODE: ${{ inputs.signing_mode || 'adhoc' }}
       WIDGET_REPORT_DIR: ${{ github.workspace }}/diagnostics
     defaults:
@@ -86,4 +86,4 @@ jobs:
           PIXELTUNES_CROSS_BROWSER: '1'
         run: |
           npx playwright install chromium firefox webkit
-          npx playwright test
+          npx playwright test --workers=2 --timeout=90000

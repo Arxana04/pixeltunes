@@ -92,7 +92,9 @@ try {
     ...(isMac ? {
       appBundleId: 'io.github.mxhi04.pixeltunes',
       appCategoryType: 'public.app-category.music',
-      extendInfo: { LSUIElement: true },
+      extendInfo: { LSUIElement: true, CFBundleURLTypes: [
+        { CFBundleURLName: 'PixelTunes widget', CFBundleURLSchemes: ['pixeltunes-widget'] },
+      ] },
       osxSign: {
         identity: process.env.APPLE_IDENTITY || '-',
         identityValidation: false,

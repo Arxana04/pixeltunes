@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('window:layout-changed', handler);
     return () => ipcRenderer.removeListener('window:layout-changed', handler);
   },
+  widgetResult: (id,ok) => ipcRenderer.send('native:result',id,ok),
   playbackReady: () => ipcRenderer.send('playback:ready'),
   broadcastPlaybackState: (state) => ipcRenderer.send('playback:broadcast-state', state),
   onPlaybackStateSync: (callback) => {

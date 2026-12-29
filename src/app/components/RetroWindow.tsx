@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PixelCanvas } from './PixelCanvas';
+import { PixelCanvas, widgetCover } from './PixelCanvas';
 import { RetroQueueView } from './RetroQueueView';
 import { RetroIpodView } from './RetroIpodView';
 import { RetroCapsuleWidget } from './RetroCapsuleWidget';
@@ -249,7 +249,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
   };
 
   const runSpotifyCommand = async (command: () => Promise<boolean>, onFail?: () => void) => {
-    if (commandPending.current) return;
+    if (commandPending.current) return false;
     commandPending.current = true;
     setStatus('');
     try {
@@ -258,10 +258,13 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
         setStatus('Spotify could not complete this action. Check your Premium account and playback device.');
         onFail?.();
       } else {
-        setTimeout(() => { void onPollSpotify?.(); }, 200);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await onPollSpotify?.();
       }
+      return ok;
     } catch {
       onFail?.();
+      return false;
     } finally {
       commandPending.current = false;
     }
@@ -391,22 +394,36 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     return () => window.removeEventListener('keydown', keydown);
   }, []);
 
-  const [artwork, setArtwork] = useState('');
+  const [thumb, setThumb] = useState({key:'',png:''});
+  const [coverOffset, setCoverOffset] = useState(0);
+  const trackId = activeSpotifyItem?.id ?? localTrack?.id ?? '';
+  const artKey = JSON.stringify([trackId,currentTitle,currentArtist,artMode,albumArtUrl,pixelResolution,theme.id,coverOffset]);
+  const artwork = thumb.key === artKey ? thumb.png : '';
   const [offline, setOffline] = useState(!navigator.onLine);
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
-    const capture = (event: Event) => setArtwork((event as CustomEvent<string>).detail);
+    const capture = (event: Event) => setCoverOffset((event as CustomEvent<number>).detail);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
-    window.addEventListener('native-art', capture);
+    window.addEventListener('pixel-cover-offset', capture);
     return () => {
       window.removeEventListener('online', update);
       window.removeEventListener('offline', update);
-      window.removeEventListener('native-art', capture);
+      window.removeEventListener('pixel-cover-offset', capture);
     };
   }, []);
-  useEffect(() => setArtwork(''), [currentTitle, currentArtist, artMode]);
-  const restricted = Boolean(spotifyPlayback?.device?.is_restricted);
+  useEffect(() => setCoverOffset(0), [trackId, currentTitle, currentArtist]);
+  useEffect(() => {
+    if (!window.electronAPI?.nativePlatform || !trackId) return;
+    let active = true;
+    void widgetCover(currentTitle,currentArtist,artMode,albumArtUrl,pixelResolution > 0,coverOffset,{
+      navy:theme.accentNavy, pink:theme.accentPink, periwinkle:theme.accentPeriwinkle, cream:'#fffdf5'
+    }).then(png => { if (active) setThumb({key:artKey,png}); }).catch(() => {});
+    return () => { active = false; };
+  }, [artKey]);
+  const disallows = spotifyPlayback?.actions?.disallows;
+  const device = spotifyPlayback?.device;
+  const restricted = isSpotifyConnected && (!device?.id || !device.is_active || device.is_restricted);
   // Synchronize playback info with macOS menu bar tray item & MenuBar popover
   useEffect(() => {
     const cleanTitle = currentTitle === 'NOTHING PLAYING' ? '' : currentTitle;
@@ -414,7 +431,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
 
     if (window.electronAPI?.broadcastPlaybackState) {
       window.electronAPI.broadcastPlaybackState({
-        themeId: theme.id, artwork, offline, restricted, hasTrack: Boolean(cleanTitle),
+        trackId, disallows, themeId: theme.id, artwork, offline, restricted, hasTrack: Boolean(cleanTitle),
         title: cleanTitle || 'PixelTunes',
         artist: cleanArtist || 'Ready to Play',
         album: currentAlbum || '',
@@ -428,12 +445,30 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
         isSpotifyConnected,
       });
     }
-  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected, theme.id, artwork, offline, restricted]);
+  }, [currentTitle, currentArtist, currentAlbum, albumArtUrl, durationMs, progressMs, isPlaying, volume, shuffleState, repeatState, isSpotifyConnected, theme.id, artwork, offline, restricted, trackId, disallows]);
 
   // Handle media actions triggered from macOS menu bar popover or tray context menu
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onPlaybackAction?.((action, payload) => {
-      if (action === 'connect') {
+      if (payload?.widgetRequest) {
+        const id = payload.widgetRequest;
+        const controls: Record<string, () => void | Promise<boolean>> = {
+          toggle: handleTogglePlay, next: handleNext, previous: handlePrev,
+          shuffle: handleToggleShuffle, repeat: handleCycleRepeat,
+        };
+        void (async () => {
+          let ok = false;
+          try {
+            if (Object.prototype.hasOwnProperty.call(controls, action) && !restricted && !(offline && isSpotifyConnected)) {
+              const result = await controls[action]();
+              ok = isSpotifyConnected ? result === true :
+                action !== 'toggle' || lofiEngine.getIsPlaying() !== isPlaying;
+              // Let React publish the controller update before the next queued press.
+              await new Promise(resolve => setTimeout(resolve, 40));
+            }
+          } finally { window.electronAPI?.widgetResult?.(id,ok); }
+        })();
+      } else if (action === 'connect') {
         if (layoutMode === 'capsule') onLayoutModeChange?.('classic');
         onOpenSpotifyModal();
       } else if (action === 'toggle') handleTogglePlay();

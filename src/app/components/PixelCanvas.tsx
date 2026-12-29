@@ -104,7 +104,9 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
   const handleShuffleCover = () => {
     if (isPixelCoversMode) {
-      setManualShuffleOffset((prev) => prev + 1);
+      const offset = manualShuffleOffset + 1;
+      setManualShuffleOffset(offset);
+      window.dispatchEvent(new CustomEvent('pixel-cover-offset', {detail:offset}));
     }
   };
 
@@ -215,32 +217,6 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   const showSpotifyArtwork = mode === 'pixelArt' && Boolean(albumArtUrl) &&
     albumArtUrl !== failedArtworkUrl && (albumArtUrl?.startsWith('https://') || albumArtUrl?.startsWith('http://'));
 
-  useEffect(() => {
-    if (!window.electronAPI?.nativePlatform) return;
-    const src = showSpotifyArtwork ? albumArtUrl : showAnimatedGif ? coverUrl : undefined;
-    const image = new Image();
-    function capture() {
-      const source = src ? image : canvasRef.current;
-      if (!source) return;
-      const thumb = document.createElement('canvas');
-      thumb.width = thumb.height = 120;
-      const ctx = thumb.getContext('2d');
-      if (!ctx) return;
-      ctx.imageSmoothingEnabled = false;
-      try {
-        ctx.drawImage(source, 0, 0, 120, 120);
-        window.dispatchEvent(new CustomEvent('native-art', {detail: thumb.toDataURL().split(',')[1]}));
-      } catch { /* Cross-origin covers use the bundled fallback. */ }
-    }
-    if (src) {
-      if (src.startsWith('https:')) image.crossOrigin = 'anonymous';
-      image.onload = capture;
-      image.src = src;
-    }
-    const timer = src ? undefined : setTimeout(capture, 300);
-    return () => { clearTimeout(timer); image.onload = null; };
-  }, [trackTitle, artistName, mode, coverUrl, coverImage, albumArtUrl, showAnimatedGif, showSpotifyArtwork]);
-
   const frameClass = 'relative w-full h-full flex items-center justify-center bg-[#191244] border-2 border-[#191244] overflow-hidden';
 
   if (showSpotifyArtwork && albumArtUrl) {
@@ -259,7 +235,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`Cover art for ${trackTitle}`}
-        title={`Open ${trackTitle} in Spotify`}
+        title="Open album artwork in Spotify"
         className={`${frameClass} z-[41] cursor-pointer`}
       >
         {artwork}
@@ -279,7 +255,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   if (mode === 'pixelArt' && albumArtLink) {
     return (
       <a href={albumArtLink} target="_blank" rel="noopener noreferrer" className={`${frameClass} cursor-pointer`}
-        title={`Open ${trackTitle} in Spotify`}>
+        title="Open album artwork in Spotify">
         {art}
       </a>
     );
@@ -615,4 +591,32 @@ function drawSpool(
   }
 
   ctx.restore();
+}
+
+
+// One still per selection. No visible canvas, animation or layout dependency.
+export async function widgetCover(title:string, artist:string, mode:PixelCanvasProps['mode'],
+    url:string | undefined, pixelated:boolean, offset:number, colors:NonNullable<PixelCanvasProps['themeColors']>) {
+  const cover = getPixelCoverForTrack(title,artist,offset);
+  const album = mode === 'pixelArt';
+  const src = album ? url : mode === 'cassette' ? undefined : cover.src;
+  const image = new Image();
+  if (src && (!album || src.startsWith('https://'))) {
+    if (album) image.crossOrigin = 'anonymous';
+    image.src = src;
+    await image.decode().catch(() => {});
+  }
+  const canvas = document.createElement('canvas');
+  const side = album && pixelated ? 64 : 180;
+  canvas.width = canvas.height = side;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  ctx.imageSmoothingEnabled = true;
+  if (image.naturalWidth) ctx.drawImage(image,0,0,side,side);
+  else if (album) drawSynthwaveLandscape(ctx,side,side,title+artist);
+  else if (mode === 'cassette') drawCassetteTape(ctx,side,side,1,false);
+  else if (cover.type === 'canvas_synthwave') drawSynthwaveScene(ctx,side,side,1,false,title+artist);
+  else if (cover.type === 'canvas_saturn') drawSaturnScene(ctx,side,side,1,null);
+  else drawMoonBunnyScene(ctx,side,side,1,false,colors);
+  return canvas.toDataURL('image/png').split(',')[1];
 }

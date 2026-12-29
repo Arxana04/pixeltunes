@@ -5,7 +5,8 @@ contents="$1/Contents"
 arch=${2/x64/x86_64}
 mode=${WIDGET_MODE:-full}
 sign=${APPLE_IDENTITY:--}
-group="${APPLE_TEAM_ID:-LOCALBUILD}.io.github.mxhi04.pixeltunes.widgets"
+group=development
+if [[ "$sign" != - ]]; then group="${APPLE_TEAM_ID:?}.io.github.mxhi04.pixeltunes.widgets"; fi
 ext="$contents/PlugIns/PixelTunesWidgets.appex"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -46,21 +47,37 @@ entitlements() {
 if [[ "$mode" == full ]]; then
   res="$ext/Contents/Resources"
   metadata="$res/Metadata.appintents"
-  [[ -s "$metadata/extract.actionsdata" ]] && grep -aq Transport "$metadata/extract.actionsdata" ||
-    { echo 'Xcode did not extract Transport. Inspect ExtractAppIntentsMetadata in build log.'; exit 1; }
+  for intent in PlayPauseIntent PreviousTrackIntent NextTrackIntent ShuffleIntent RepeatIntent; do
+    grep -aq "$intent" "$metadata/extract.actionsdata" ||
+      { echo "Missing App Intent metadata for $intent"; exit 1; }
+    echo "Verified $intent"
+  done
   ls -l "$metadata"
   cp src/types/themes.json native/macos/PixelifySans* "$res/"
   cp public/icon-192.png "$res/icon.png"
   cp public/covers/00_saturn_galaxy.png "$res/cover.png"
   printf %s "$group" > "$contents/Resources/widget-group"
-  groups="<key>com.apple.security.application-groups</key><array><string>$group</string></array>"
+  if [[ $sign != - ]]; then
+    groups="<key>com.apple.security.application-groups</key><array><string>$group</string></array>"
+  fi
   entitlements '' > "$tmp/bridge.plist"
+  headers="$(dirname "$(node -p 'process.execPath')")/../include/node"
+  target="$arch-apple-macos14.0"
+  xcrun clang -target "$target" -I"$headers" -c native/macos/Reload.c -o "$tmp/Reload.o"
+  module="$contents/Frameworks/WidgetReload.node"
+  xcrun swiftc -target "$target" -D WIDGET_RELOAD -emit-library -Xlinker -undefined -Xlinker dynamic_lookup \
+    native/macos/Bridge.swift "$tmp/Reload.o" -o "$module"
+  codesign "${flags[@]}" "$module"
   xcrun swiftc -target "$arch-apple-macos14.0" native/macos/Bridge.swift -o "$contents/MacOS/WidgetBridge"
   codesign "${flags[@]}" --entitlements "$tmp/bridge.plist" "$contents/MacOS/WidgetBridge"
 else
   echo 'Minimal static widget. App Intent metadata is unnecessary.'
 fi
-entitlements '<key>com.apple.security.app-sandbox</key><true/>' > "$tmp/widget.plist"
+scope=''
+if [[ "$mode" == full && "$sign" == - ]]; then
+  scope='<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Application Support/io.github.mxhi04.pixeltunes.widget-dev/</string></array>'
+fi
+entitlements "<key>com.apple.security.app-sandbox</key><true/>$scope" > "$tmp/widget.plist"
 entitlements '<key>com.apple.security.cs.allow-jit</key><true/>' > "$tmp/host.plist"
 codesign "${flags[@]}" --entitlements "$tmp/widget.plist" "$ext"
 codesign "${flags[@]}" --entitlements "$tmp/host.plist" "$1"
