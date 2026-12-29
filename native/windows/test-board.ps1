@@ -183,6 +183,11 @@ for ($wait=0;$wait -lt 25;$wait++) {
   Start-Sleep 2
 }
 Start-Sleep 5
+function Save-Board($stage) {
+  Save-Window $board "$stage-board"
+  $capture = Start-Process python.exe -ArgumentList @('native/windows/capture-board.py', $board.Current.NativeWindowHandle, "captures/$stage.png") -NoNewWindow -PassThru
+  if (!$capture.WaitForExit(12000)) { $capture.Kill() }
+}
 function Pin-Button {
   $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
 }

@@ -27,12 +27,14 @@ try {
   $traceRoot = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalState\NativeWidget"
   New-Item -Force -Type Directory $traceRoot | Out-Null
   New-Item -Type File "$traceRoot\trace.enabled" | Out-Null
+  if ($env:PIXELTUNES_CHECK_BOARD -ne '1') {
   $clsid = [guid]'fce61991-7a62-45da-9971-19b212a52eb3'
   $instance = [Activator]::CreateInstance([type]::GetTypeFromCLSID($clsid))
   if (!$instance) { throw 'Widget provider COM activation failed' }
   Write-Host 'Activated packaged PixelTunes COM provider'
   [Runtime.InteropServices.Marshal]::ReleaseComObject($instance) | Out-Null
 
+  }
   # Activate by AUMID so the player receives its real MSIX package identity.
   Add-Type -TypeDefinition @'
 using System;
