@@ -418,8 +418,27 @@ test('tray and widget share playback while hidden and restore independent settin
       api.broadcastPlaybackState!({ title: 'invalid' });
     });
     expect(await bounds()).toEqual(saved);
+    if (process.platform === 'darwin') {
+      await app.evaluate(({Tray}) => {
+        const samples = (globalThis as any).vinylFrames = [new Set(), new Set()];
+        const original = Tray.prototype.setImage;
+        Tray.prototype.setImage = function (image) {
+          const result = original.call(this, image);
+          if (typeof image !== 'string') {
+            for (const scaleFactor of [1,2]) {
+              samples[scaleFactor-1].add(image.toPNG({scaleFactor}).toString('base64'));
+            }
+          }
+          return result;
+        };
+      });
+    }
     await capsule.getByTitle('Play', { exact: true }).click();
     await expect(capsule.getByTitle('Pause', { exact: true })).toBeVisible();
+    if (process.platform === 'darwin') {
+      await expect.poll(() => app.evaluate(() => Math.min(...(globalThis as any).vinylFrames.map((set: Set<string>) => set.size))),
+        { timeout: 6000, message: 'Expected distinct standard and Retina frames delivered to the native tray' }).toBeGreaterThan(8);
+    }
     const title = await capsule.locator('span[title]').first().innerText();
     await capsule.getByTitle('Next Track').click();
     await expect(capsule.locator('span[title]').first()).not.toHaveText(title);
