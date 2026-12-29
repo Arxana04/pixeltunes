@@ -249,7 +249,10 @@ private struct Square: View {
     private var dark: Color { ink("accentNavy",0x191244) }
     private var pink: Color { ink("accentPink",0xfec5db) }
     private var blue: Color { ink("accentPeriwinkle",0x8fa2d4) }
-    private var light: Color { pink.opacity(1) }
+    private var light: Color {
+        guard let rgb = NSColor(pink).usingColorSpace(.sRGB) else { return pink }
+        return Color(red:0.36+0.64*rgb.redComponent,green:0.36+0.64*rgb.greenComponent,blue:0.36+0.64*rgb.blueComponent)
+    }
     private var surface: Color { blue.opacity(0.25) }
     private var status: String {
         if entry.stale { return "Unavailable" }

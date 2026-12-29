@@ -65,8 +65,8 @@ if [[ "$mode" == full ]]; then
   target="$arch-apple-macos14.0"
   xcrun clang -target "$target" -I"$headers" -c native/macos/Reload.c -o "$tmp/Reload.o"
   module="$contents/Frameworks/WidgetReload.node"
-  xcrun swiftc -target "$target" -D WIDGET_RELOAD -emit-library -Xlinker -undefined -Xlinker dynamic_lookup \
-    native/macos/Bridge.swift "$tmp/Reload.o" -o "$module"
+  xcrun swiftc -target "$target" -emit-library -Xlinker -undefined -Xlinker dynamic_lookup \
+    native/macos/Reload.swift "$tmp/Reload.o" -o "$module"
   codesign "${flags[@]}" "$module"
   xcrun swiftc -target "$arch-apple-macos14.0" native/macos/Bridge.swift -o "$contents/MacOS/WidgetBridge"
   codesign "${flags[@]}" --entitlements "$tmp/bridge.plist" "$contents/MacOS/WidgetBridge"

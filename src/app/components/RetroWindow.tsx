@@ -258,8 +258,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
         setStatus('Spotify could not complete this action. Check your Premium account and playback device.');
         onFail?.();
       } else {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        await onPollSpotify?.();
+        setTimeout(() => { void onPollSpotify?.(); }, 200);
       }
       return ok;
     } catch {
@@ -463,6 +462,11 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
               const result = await controls[action]();
               ok = isSpotifyConnected ? result === true :
                 action !== 'toggle' || lofiEngine.getIsPlaying() !== isPlaying;
+              if (isSpotifyConnected && ok) {
+                // Wait for the existing poll to reconcile remote playback before a second press.
+                await new Promise(resolve => setTimeout(resolve, 200));
+                await onPollSpotify?.();
+              }
               // Let React publish the controller update before the next queued press.
               await new Promise(resolve => setTimeout(resolve, 40));
             }
