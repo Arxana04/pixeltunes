@@ -23,6 +23,7 @@ function Save-Shot($name) {
 function Find-Tray {
   $desktop = [Windows.Automation.AutomationElement]::RootElement
   foreach ($win in $desktop.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)) {
+    Write-Host "Desktop" $win.Current.ClassName $win.Current.Name
     if ($win.Current.ClassName -match 'Shell_TrayWnd|TopLevelWindowForOverflowXamlIsland|NotifyIconOverflowWindow' -or $win.Current.Name -match 'overflow') {
       $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and !$_.Current.IsOffscreen }
     }
@@ -84,6 +85,9 @@ function Find-Control($pattern) {
 function Invoke-Control($pattern) {
   for ($attempt=0; $attempt -lt 10; $attempt++) {
     $control = Find-Control $pattern
+    if ($pattern -match 'Add') {
+      $control = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+    }
     if ($pattern -match 'Add' -and (Find-Control 'Reinstall Widget Platform Runtime')) {
       $repair = Find-Control '^Reinstall$'
       if ($repair -and !$repaired) {
@@ -126,6 +130,7 @@ function Invoke-Control($pattern) {
   }
   $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep 4
+  Save-Shot "invoked-$attempt"
 }
 Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 Invoke-Control '^Add widgets?\b|^Customize widgets$'
