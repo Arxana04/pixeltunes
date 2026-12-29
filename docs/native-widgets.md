@@ -70,3 +70,12 @@ Neither production signing path has been exercised here. The diagnostic workflow
 ## Outstanding acceptance
 
 PluginKit discovery alone does not demonstrate gallery visibility. Desktop automation could not access Finder or Notification Center. There are no verified OS screenshots. On a signed Mac, check Edit Widgets search, preview, placement, repositioning, removal and re-add. Check extension-side container reads, all themes, animated-cover snapshots, track timing, actual App Intent presses, offline and disconnected states, hide, minimize, quit and restart. Verify existing Spotify sign-in, restricted devices, persistent authorization and reboot restoration. On Windows verify MSIX install, Win + W discovery, pin, actions, hidden window, restart, upgrade retention and uninstall cleanup. Both platforms remain pending release acceptance.
+
+## First remote build results
+
+[Run 52422249463](https://github.com/Arxana04/pixeltunes/actions/runs/52422249463) built commit cbd51cc on a GitHub-hosted Intel Mac with macOS 26.7.3, Xcode 26.6, Swift 6.3.3 and SDK 26.5. Both arm64 targets compiled. The widget has a sandbox entitlement, the WidgetKit extension point and an LC_MAIN offset of 10164 that resolves to _NSExtensionMain. Both hosts contain identical signed extensions. Deep strict verification passed on the extracted Electron app. No team identity was available. The minimal configuration needs no App Intents. Full mode and Intel output remain untested.
+
+- [Apple Silicon ZIP](https://github.com/Arxana04/pixeltunes/actions/runs/52422249463/artifacts/18102294979) has SHA-256 `59e63afce3c4f59bbcd1f8a0c121408f3dcb2b0ef69b7a8d3d7977331642b5ef`.
+- [Diagnostics and Swift control](https://github.com/Arxana04/pixeltunes/actions/runs/52422249463/artifacts/18103942179) have SHA-256 `4cea3dbf71434e02e59147ea7546903417bc91852ac4f938538e788e588d7620`.
+
+Both download hashes matched. The subsequent regression step failed with 58 passed and 11 failed. Six failures in Spotify Connect and rate-limiting checks involved two title matches for Test Track across all three browsers. The cover cycle failed in Chromium and WebKit. Firefox timed out in landing page, lo-fi and theme checks. No test was relaxed. The new build still needs local execution, registration and gallery acceptance. Interaction and distribution remain unverified.
