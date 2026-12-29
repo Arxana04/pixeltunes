@@ -29,6 +29,48 @@ try {
   if (!$instance) { throw 'Widget provider COM activation failed' }
   Write-Host 'Activated packaged PixelTunes COM provider'
   [Runtime.InteropServices.Marshal]::ReleaseComObject($instance) | Out-Null
+
+  # Activate by AUMID so the player receives its real MSIX package identity.
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[ComImport,Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+class Manager {}
+[ComImport,Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IActivate {
+  void ActivateApplication([MarshalAs(UnmanagedType.LPWStr)]string app,
+    [MarshalAs(UnmanagedType.LPWStr)]string args, uint options, out uint pid);
+}
+public static class Launch {
+  public static uint Player(string aumid) {
+    uint pid;
+    ((IActivate)new Manager()).ActivateApplication(aumid,"",0,out pid);
+    return pid;
+  }
+}
+'@
+  $playerId = [Launch]::Player("$($installed.PackageFamilyName)!PixelTunes")
+  $root = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalState\NativeWidget"
+  try {
+    $stateFile = Join-Path $root 'state.json'
+    for ($i=0; $i -lt 60 -and !(Test-Path $stateFile); $i++) { Start-Sleep -Milliseconds 500 }
+    $state = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (!$state.session -or $state.schemaVersion -ne 1 -or $state.status -ne 'disconnected') { throw 'Unexpected initial widget snapshot' }
+    Write-Host 'Installed Electron player published fresh LocalState'
+    $id = [guid]::NewGuid().ToString()
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $cmd = @{id=$id; action='connect'; session=$state.session; created=$now; expires=$now+15000} | ConvertTo-Json -Compress
+    $commands = Join-Path $root 'commands'
+    [IO.File]::WriteAllText("$commands\$id.tmp",$cmd)
+    Move-Item "$commands\$id.tmp" "$commands\$($now*1000)-$id.json"
+    for ($i=0; $i -lt 40 -and !(Test-Path "$commands\$id.ack"); $i++) { Start-Sleep -Milliseconds 250 }
+    $ack = Get-Content "$commands\$id.ack" -Raw | ConvertFrom-Json
+    if ($ack.result -ne 'ok' -or $ack.id -ne $id) { throw 'Missing command receipt' }
+    Write-Host 'Installed player acknowledged the widget connection command'
+  } finally {
+    $player = Get-Process -Id $playerId -ErrorAction SilentlyContinue
+    if ($player -and $player.ProcessName -eq 'PixelTunes') { Stop-Process -Id $playerId }
+  }
 } finally {
   try {
     Get-AppxPackage -Name $name | Remove-AppxPackage

@@ -64,22 +64,22 @@ Five tests passed with `npx playwright test tests/native.spec.ts tests/widget.sp
 
 - PlayerApp owns preferences, Spotify authorization recovery and polling. RetroWindow already publishes state for the menu bar and dispatches to Spotify or the built-in engine. Card, capsule, iPod and classic views share this controller. PixelCanvas renders album images, rotating covers and generated scenes. The existing Electron widget handles window geometry and visibility separately.
 - Changes in src/app/components/RetroWindow.tsx and PixelCanvas.tsx supply theme, connectivity, capability hints and a small PNG. SettingsModal.tsx shows platform instructions and inherited preferences. electron/preload.cjs and src/types/electron.d.ts expose platform availability.
-- electron/main.cjs and the new electron/native.cjs filter the existing main-frame broadcast, replace a private snapshot atomically and watch for short-lived transport commands. No token, URL, local artwork path or independent login is needed. Playback remains subject to the existing Spotify API and device restrictions. A single command file can coalesce rapid presses. A running host is required. When stale, reopen PixelTunes. The app updates file modification time once per minute for paused sessions.
+- electron/main.cjs and the new electron/native.cjs filter the existing main-frame broadcast, replace a private snapshot atomically and watch for short-lived transport commands. No token, URL, local artwork path or independent login is needed. Playback remains subject to the existing Spotify API and device restrictions. Each command has a session ID, unique filename, 15-second expiry and acknowledgement. A running host is required. When stale, reopen PixelTunes. The app updates file modification time once per minute for paused sessions.
 - native/macos/Widget.swift provides a systemSmall timeline, timer progress, theme-aware view and extension-local AppIntent. The intent only hands off commands. Audio remains in Electron. Bridge.swift resolves the App Group and asks WidgetCenter to reload on significant changes. build.sh embeds the extension with themes.json, the app icon, Saturn fallback and PixelifySans.ttf with its license. Only Pixelify Sans was bundled. Transport uses system symbols. OS rendering, typography, tint and clipping still need visual review. Art can fall back when PixelCanvas is unmounted or an image disallows canvas access.
-- native/windows/Program.cs, Provider.csproj, AppxManifest.xml and package.ps1 define an x64 Windows App SDK COM server, Adaptive Card, LocalState handoff and MSIX build. Windows uses host typography and limited semantic accent colors. The card lacks timed progress and uses a fallback cover for manifest preview. Replace that preview with a verified screenshot before distribution. No Windows build or runtime test was performed.
+- native/windows/Program.cs, Provider.csproj, AppxManifest.xml and package.ps1 define an x64 Windows App SDK COM server, Adaptive Card, LocalState handoff and MSIX build. Windows uses host typography and limited semantic accent colors. The card shows elapsed and total time at snapshot updates and uses a fallback cover for the manifest preview. Replace that preview with a verified screenshot before distribution. The hosted Windows checks cover packaging, installation and COM activation.
 - package.json, scripts/package-desktop.mjs and .github/workflows/release.yml integrate packaging. native/macos/release.sh is for ephemeral CI only. Existing portable Windows packaging remains separate.
 
 ## Release prerequisites
 
 Use the remote workflow for macOS. The existing production script requires a Developer ID Application identity, host and widget profiles and matching team-prefixed group TEAMID.io.github.mxhi04.pixeltunes.widgets. The development workflow has no access to those credentials. Validate helper and extension group access, hardened runtime, notarization, stapling and Gatekeeper independently on a clean machine.
 
-Run `npm run package:msix` on Windows 11 with PowerShell 7, the Windows SDK and .NET 8. Set MSIX_PUBLISHER to the certificate subject and MSIX_CERT_SHA1 to the installed signing certificate thumbprint. Unsigned output is for build checks only. Keep publisher and identity stable and increase the version for upgrades.
+Run `npm run package:msix` on Windows 11 with PowerShell 7, the Windows SDK, Visual Studio MSBuild with Windows application development tools and .NET 8. Set MSIX_PUBLISHER to the certificate subject and MSIX_CERT_SHA1 to the installed signing certificate thumbprint. Unsigned output is for build checks only. Keep publisher and identity stable and increase the version for upgrades.
 
 Neither production signing path has been exercised here. The diagnostic workflow never publishes a release.
 
 ## Outstanding acceptance
 
-PluginKit discovery alone does not demonstrate gallery visibility. Desktop automation could not access Finder or Notification Center. There are no verified OS screenshots. On a signed Mac, check Edit Widgets search, preview, placement, repositioning, removal and re-add. Check extension-side container reads, all themes, animated-cover snapshots, track timing, actual App Intent presses, offline and disconnected states, hide, minimize, quit and restart. Verify existing Spotify sign-in, restricted devices, persistent authorization and reboot restoration. On Windows verify MSIX install, Win + W discovery, pin, actions, hidden window, restart, upgrade retention and uninstall cleanup. Both platforms remain pending release acceptance.
+PluginKit discovery alone does not demonstrate gallery visibility. Desktop automation could not access Finder or Notification Center. There are no verified OS screenshots. On a signed Mac, check Edit Widgets search, preview, placement, repositioning, removal and re-add. Check extension-side container reads, all themes, animated-cover snapshots, track timing, actual App Intent presses, offline and disconnected states, hide, minimize, quit and restart. Verify existing Spotify sign-in, restricted devices, persistent authorization and reboot restoration. On a Windows 11 desktop verify Win + W discovery, pin, actions, hidden window, restart, upgrade retention and uninstall cleanup. Both platforms remain pending release acceptance.
 
 ## First remote build results
 
@@ -144,3 +144,24 @@ test build substitutes a synthetic response after forming the Spotify POST
 and invokes the main-process session methods instead of launching the UI.
 The test never uploads these packages. Use `[verify-service]` to independently
 cross-compile and verify both production service signatures.
+
+## Windows tray and widget
+
+The x64 portable archive runs without package registration. Extract the entire
+folder and start PixelTunes.exe. The vinyl lives near the clock, sometimes in
+the hidden icons menu. Hover for a preview or click to pin. Click again, use
+the close control or press Escape with the panel focused to dismiss. Right-click
+for playback, window options or Quit. The player hides while the panel is open.
+
+The Widgets board requires the MSIX installation on Windows 11 build 22621 or
+newer. Once a trusted signed package is installed, start PixelTunes, press
+Win + W, open Add widgets and select PixelTunes. Keep the app running in the
+tray. The portable app alone cannot register this widget.
+
+Use the Windows tray and widget workflow on widget-dev/recovery. The artifact
+contains a portable zip and an **unsigned validation MSIX**. The workflow signs
+only an isolated copy with a temporary, non-exportable test certificate and
+removes the test package and certificate afterwards. Never distribute that
+certificate. Use the release workflow with a trusted publisher for distribution.
+The hosted Windows Server runner has no Widgets board. Its tests exercise the
+provider, registration and Electron tray without claiming gallery verification.

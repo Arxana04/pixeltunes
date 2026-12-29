@@ -1165,7 +1165,11 @@ ipcMain.on('native:result', (event, id, ok) => {
   if (fromApp(event)) widgetRequests.get(id)?.(ok === true);
 });
 function nativeCommand(action, id) {
-  if (action === 'connect') showPlayer();
+  if (action === 'connect') {
+    showPlayer();
+    forwardAction('connect');
+    return true;
+  }
   if (!id) return forwardAction(action);
   if (!controllerReady || !mainWindow || mainWindow.webContents.isCrashed()) return false;
   return new Promise(resolve => {
