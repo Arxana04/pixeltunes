@@ -1,0 +1,30 @@
+name: Windows tray and widget
+on:
+  push:
+    branches: [widget-dev/recovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows-widget]')
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PIXELTUNES_SKIP_SPOTIFY_LAUNCH: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run package:windows -- x64
+      - run: pwsh -File native/windows/package.ps1
+      - name: Exercise Electron tray and playback
+        if: always() && !cancelled()
+        run: |
+          node --test tests/vinyl.test.cjs
+          npx playwright test tests/desktop.spec.ts --grep "tray and widget share" --workers=1
