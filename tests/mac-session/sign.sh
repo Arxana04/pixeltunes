@@ -6,7 +6,7 @@ service=io.github.mxhi04.pixeltunes.probe.auth.xpc
 cd "$RUNNER_TEMP"
 codesign --force --options runtime --timestamp=none --sign "$pin" "$service"
 for version in 1 2 3 4 5 6 7; do
-  app="$version/Probe.app"
+  app="$RUNNER_TEMP/$version/Probe.app"
   mkdir -p "$app/Contents/XPCServices"
   ditto "$service" "$app/Contents/XPCServices/$service"
   signer=$pin
@@ -14,5 +14,5 @@ for version in 1 2 3 4 5 6 7; do
   codesign --force --options runtime --timestamp=none --sign "$signer" "$app"
   codesign --verify --deep --strict "$app"
   diff -qr "$service" "$app/Contents/XPCServices/$service"
-  codesign -dv "$app" 2>&1 | grep '^CDHash='
+  codesign -dvvv "$app" 2>&1 | grep '^CDHash='
 done
