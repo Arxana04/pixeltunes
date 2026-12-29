@@ -2,19 +2,8 @@
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2
 cd "$RUNNER_TEMP"
-# Give the test its own unlocked login-equivalent keychain on this disposable VM.
-key="$RUNNER_TEMP/probe.keychain-db"
-password=$(openssl rand -hex 32)
-security create-keychain -p "$password" "$key"
-security unlock-keychain -p "$password" "$key"
-unset password
-security list-keychains -d user -s "$key" "$HOME/Library/Keychains/login.keychain-db"
-security default-keychain -d user -s "$key"
-cleanup() {
-  security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db"
-  security delete-keychain "$key"
-}
-trap cleanup EXIT
+# Use the runner's normal login Keychain without unlocking it or changing ACLs.
+security default-keychain -d user
 switch_app() {
   if [[ -n ${current:-} ]]; then mv Probe.app "$current/"; fi
   current=$1
