@@ -15,7 +15,7 @@ for bundle in "$app" "$ext"; do
   bin="$bundle/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
   test -x "$bin" || problem "$bin permissions"
   file "$bin"
-  lipo -verify_arch "$arch" "$bin" || problem "$arch"
+  lipo "$bin" -verify_arch "$arch" || problem "$arch"
   otool -arch "$arch" -L "$bin"
   codesign -dvv --entitlements :- "$bundle" || problem "signature $bundle"
   codesign --verify --deep --strict --verbose=4 "$bundle" || problem "$bundle"
@@ -28,7 +28,13 @@ otool -arch "$arch" -L "$bin" | grep -E 'WidgetKit.framework' || problem 'Widget
 otool -arch "$arch" -L "$bin" | grep -E 'SwiftUI.framework' || problem 'SwiftUI'
 offset=$(otool -arch "$arch" -l "$bin" | awk '/entryoff/{print $2}')
 echo "LC_MAIN entryoff $offset"
-otool -arch "$arch" -Iv "$bin" | grep _NSExtensionMain || problem 'missing extension bootstrap'
+base=$(otool -arch "$arch" -l "$bin" | awk '/segname __TEXT$/{text=1} text && /vmaddr/{print $2; text=0}')
+entry=$(printf '0x%016x' "$((base + offset))")
+echo "Expected extension entry $entry"
+otool -arch "$arch" -Iv "$bin" | awk -v addr="$entry" '
+  /_NSExtensionMain$/ {print; if ($1 == addr) found=1}
+  END {exit !found}
+' || problem 'LC_MAIN does not point at the NSExtensionMain stub'
 if [[ $# -ge 2 ]]; then
   find "$app" -print
 else
