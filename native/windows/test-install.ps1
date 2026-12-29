@@ -13,16 +13,6 @@ $file = Join-Path $dir 'verification.msix'
 Copy-Item PixelTunes-windows-x64.msix $file
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=PixelTunes' -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(1)
 try {
-  if ($env:PIXELTUNES_CHECK_BOARD -eq '1') {
-    $pack = Join-Path $tools.DirectoryName 'makeappx.exe'
-    & $pack unpack /p $file /d "$dir\app" /o
-    if ($LASTEXITCODE) { throw 'unpack failed' }
-    $mp = "$dir\app\AppxManifest.xml"
-    $xml = [IO.File]::ReadAllText($mp).Replace('<Size Name="small" />','<Size Name="small" /><Size Name="medium" />')
-    [IO.File]::WriteAllText($mp,$xml)
-    & $pack pack /p $file /d "$dir\app" /o
-    if ($LASTEXITCODE) { throw 'pack failed' }
-  }
   & $tools.FullName sign /sha1 $cert.Thumbprint /fd SHA256 $file
   Export-Certificate -Cert $cert -FilePath "$dir\test.cer" | Out-Null
   Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null

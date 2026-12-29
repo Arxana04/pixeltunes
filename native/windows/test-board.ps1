@@ -200,16 +200,6 @@ $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.C
 if (Find-Control '^Error adding your widget') {
   Get-Process *Widget*,Provider -ErrorAction SilentlyContinue | ForEach-Object { Write-Host 'Host' $_.Name $_.Id }
   Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-4); Level=2 } -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.Message.Substring(0,[Math]::Min($_.Message.Length,300)) }
-  Invoke-Control '^Close$'
-  Invoke-Control '^Add widgets?\b'
-  Invoke-Control '^Tips$'
-  $other = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
-  if ($other) {
-    $other.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Start-Sleep 8
-    Save-Board comparison
-    Write-Host 'Built-in error' ([bool](Find-Control '^Error adding your widget'))
-  }
   throw 'PixelTunes pin failed'
 }
 if (!(Find-Control 'Connect Spotify')) { throw 'Missing live Connect Spotify action' }
