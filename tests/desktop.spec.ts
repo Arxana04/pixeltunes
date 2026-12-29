@@ -377,8 +377,33 @@ test('tray and widget share playback while hidden and restore independent settin
     const saved = await bounds();
     await player.evaluate(() => window.electronAPI!.minimize());
     const nextPopup = app.waitForEvent('window');
-    await openPopup();
+    if (process.platform === 'win32') {
+      await app.evaluate(({ screen }) => {
+        // Hosted desktops may keep tray icons in overflow. Simulate its anchor.
+        const tray = (globalThis as any).tray;
+        const {workArea} = screen.getPrimaryDisplay();
+        const x = workArea.x + workArea.width - 100;
+        const y = workArea.y + workArea.height;
+        tray.getBounds = () => ({ x, y, width: 24, height: 24 });
+        screen.getCursorScreenPoint = () => ({ x:x+2, y:y+2 });
+        tray.emit('mouse-enter');
+      });
+    } else await openPopup();
     const capsule = await nextPopup;
+    if (process.platform === 'win32') {
+      await expect.poll(() => app.evaluate(({BrowserWindow,screen}) => {
+        const player = (globalThis as any).player;
+        const popup = BrowserWindow.getAllWindows().find(w => w !== player)!;
+        const b = popup.getBounds();
+        const area = screen.getPrimaryDisplay().workArea;
+        return popup.isVisible() && !player.isVisible() && b.y+b.height <= area.y+area.height;
+      })).toBe(true);
+      await openPopup(); // Pin the existing hover panel.
+      await app.evaluate(({screen}) => {
+        screen.getCursorScreenPoint = () => ({x:-100000,y:-100000});
+        (globalThis as any).tray.emit('mouse-leave');
+      });
+    }
     await expect(capsule.getByTitle('Play', { exact: true })).toBeVisible();
     if (process.platform === 'darwin') {
       // Count the short sine taps separately in each renderer before music starts.
@@ -438,6 +463,9 @@ test('tray and widget share playback while hidden and restore independent settin
     if (['darwin','win32'].includes(process.platform)) {
       await expect.poll(() => app.evaluate(() => Math.min(...(globalThis as any).vinylFrames.map((set: Set<string>) => set.size))),
         { timeout: 6000, message: 'Expected distinct standard and Retina frames delivered to the native tray' }).toBeGreaterThan(8);
+    }
+    if (process.platform === 'win32' && process.env.PIXELTUNES_TRAY_SCREENSHOT) {
+      await capsule.screenshot({path:process.env.PIXELTUNES_TRAY_SCREENSHOT,omitBackground:true});
     }
     const title = await capsule.locator('span[title]').first().innerText();
     await capsule.getByTitle('Next Track').click();

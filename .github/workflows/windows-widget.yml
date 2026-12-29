@@ -20,18 +20,25 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
       - run: npm ci
       - run: npm run package:windows -- x64
       - run: pwsh -File native/windows/package.ps1
       - name: Exercise Electron tray and playback
+        env:
+          PIXELTUNES_TRAY_SCREENSHOT: windows-tray.png
         if: always() && !cancelled()
         run: |
           node --test tests/vinyl.test.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npx playwright test tests/desktop.spec.ts tests/native.spec.ts tests/widget.spec.ts --grep "tray and widget share|widget|native transport|hover" --workers=1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Windows-tray-preview
+          path: windows-tray.png
+          if-no-files-found: error
       - name: Archive portable player
         run: Compress-Archive -Path release/PixelTunes-win32-x64 -DestinationPath PixelTunes-portable-x64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -42,3 +49,6 @@ jobs:
             PixelTunes-windows-x64.msix
           if-no-files-found: error
           compression-level: 0
+      - name: Verify MSIX installation and native COM activation on hosted Windows
+        shell: powershell
+        run: ./native/windows/test-install.ps1
