@@ -24,7 +24,7 @@ permissions:
 jobs:
   diagnostic:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[widget-build]')
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 35
     env:
       ARCH: ${{ inputs.architecture || 'arm64' }}
