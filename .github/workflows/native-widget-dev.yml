@@ -119,5 +119,21 @@ jobs:
         run: |
           export PROBE_PROFILE=$(mktemp -d)
           for version in 1 2 3; do
-            PROBE_VERSION=$version "$RUNNER_TEMP/$version/PixelTunes.app/Contents/MacOS/Electron"
+            app="$RUNNER_TEMP/PixelTunes.app"
+            mv "$RUNNER_TEMP/$version/PixelTunes.app" "$app"
+            codesign -dr- "$app"
+            PROBE_VERSION=$version "$app/Contents/MacOS/Electron" &
+            pid=$!
+            for i in {1..25}; do
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+              ps -axo comm | grep SecurityAgent || true
+              /usr/bin/log show --last 35s --predicate 'process == "securityd"' --style compact | grep -Ei 'partition|acl|prompt|mismatch|requirement' | tail -15
+              kill "$pid"
+              exit 1
+            fi
+            wait "$pid"
+            mv "$app" "$RUNNER_TEMP/$version/"
           done
