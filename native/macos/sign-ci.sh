@@ -22,6 +22,16 @@ if [[ ${1:-} == --session-prototype ]]; then
   bash tests/mac-session/sign.sh
   exit
 fi
+if [[ ${1:-} == --check-helpers ]]; then
+  for arch in x86_64 arm64; do
+    service="$RUNNER_TEMP/$arch/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc"
+    codesign --force --options runtime --timestamp=none --sign "$(cat native/macos/private-signing.sha1)" "$service"
+    codesign --verify --strict "$service"
+    codesign -dvvv "$service" 2> "$tmp/info"
+    echo "Production $arch $(grep '^CDHash=' "$tmp/info")"
+  done
+  exit
+fi
 if [[ ${1:-} == --packaged-session ]]; then
   shift
   export PT_TEST_CLONES=1

@@ -24,7 +24,7 @@ permissions:
 jobs:
   diagnostic:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[widget-build]')
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 35
     env:
       ARCH: ${{ inputs.architecture || 'arm64' }}
@@ -194,3 +194,24 @@ jobs:
       - name: Restore through five upgrades and test migration
         timeout-minutes: 8
         run: bash tests/mac-session/check-packaged.sh
+  verify-service:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-service]')
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - run: |
+          for arch in x86_64 arm64; do
+            mkdir -p "$RUNNER_TEMP/$arch/Frameworks"
+            bash native/macos/auth/build.sh "$RUNNER_TEMP/$arch" "$arch"
+          done
+      - name: Verify both production helper signatures
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh --check-helpers
