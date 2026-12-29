@@ -11,6 +11,35 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -ErrorAction SilentlyCo
 Get-Process *widget* -ErrorAction SilentlyContinue | Select Name,SessionId
 Add-Type -AssemblyName System.Drawing,System.Windows.Forms
 New-Item captures -ItemType Directory -Force | Out-Null
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class WindowShot {
+ [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+}
+'@
+function Save-Window($element,$name) {
+  if (!$element) { return }
+  $handle = $element.Current.NativeWindowHandle
+  $r = $element.Current.BoundingRectangle
+  Write-Host 'Capture' $name $element.Current.Name $handle $r
+  if (!$handle -or $r.Width -lt 1 -or $r.Height -lt 1) { return }
+  $b = New-Object Drawing.Bitmap([int]$r.Width,[int]$r.Height)
+  $g = [Drawing.Graphics]::FromImage($b)
+  $dc = $g.GetHdc()
+  try { [WindowShot]::PrintWindow($handle,$dc,2) | Out-Null }
+  finally { $g.ReleaseHdc($dc); $g.Dispose() }
+  $b.Save("$pwd\captures\$name.png",[Drawing.Imaging.ImageFormat]::Png)
+  $b.Dispose()
+}
+function Capture-Windows($prefix) {
+  $desktop = [Windows.Automation.AutomationElement]::RootElement
+  foreach ($win in $desktop.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)) {
+    if ($win.Current.ClassName -match 'Shell_TrayWnd|TopLevelWindowForOverflowXamlIsland|NotifyIconOverflowWindow|Chrome_WidgetWin_1' -or $win.Current.Name -match 'widget') {
+      Save-Window $win "$prefix-$($win.Current.NativeWindowHandle)"
+    }
+  }
+}
 function Save-Shot($name) {
   $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $b = New-Object Drawing.Bitmap($r.Width,$r.Height)
@@ -38,12 +67,13 @@ try {
   $icons = Find-Tray
   foreach ($icon in $icons) {
     Write-Host 'Tray' $icon.Current.Name $icon.Current.BoundingRectangle
-    if ($icon.Current.Name -match 'PixelTunes|No Track|Lofi|[^\x00-\x7F]') {
+    if ($icon.Current.BoundingRectangle.Width -eq 40 -and $icon.Current.Name -match 'PixelTunes|No Track|Lofi|[^\x00-\x7F]') {
       $box = $icon.Current.BoundingRectangle
       [Windows.Forms.Cursor]::Position = New-Object Drawing.Point(($box.X+$box.Width/2),($box.Y+$box.Height/2))
     }
   }
   Start-Sleep 2
+  Capture-Windows tray
   Save-Shot tray
 } catch { Write-Warning $_; Save-Shot tray }
 [Input]::keybd_event(91,91,1,0)
@@ -128,13 +158,29 @@ function Invoke-Control($pattern) {
     if (Find-Control 'Reinstall Widget Platform Runtime') { throw 'Windows reports a broken Widget Platform Runtime' }
     throw "Missing Widgets control $pattern"
   }
-  $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Capture-Windows "before-$($pattern[1])"
+  Write-Host 'Target' $control.Current.Name $control.Current.ControlType.ProgrammaticName
+  for ($j=0;$j -lt 5;$j++) {
+    $patterns = $control.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }
+    Write-Host 'Patterns' $patterns $control.Current.Name
+    if ($patterns -contains 'SelectionItemPatternIdentifiers.Pattern') {
+      $control.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+      break
+    }
+    if ($patterns -contains 'InvokePatternIdentifiers.Pattern') {
+      $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      break
+    }
+    $control = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($control)
+  }
   Start-Sleep 4
+  Capture-Windows "after-$($pattern[1])"
   Save-Shot "invoked-$attempt"
 }
 Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 Invoke-Control '^Add widgets?\b|^Customize widgets$'
 Invoke-Control '^PixelTunes'
+$board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Pin|Connect|Add widget' } | ForEach-Object { Write-Host 'Picker' $_.Current.Name $_.Current.ControlType.ProgrammaticName }
 Save-Shot widget
 if (!(Find-Control 'Connect Spotify')) { throw 'PixelTunes card did not render in the widget picker' }
 Write-Host 'PixelTunes widget discovered with Connect Spotify control'
