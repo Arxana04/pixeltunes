@@ -37,15 +37,24 @@ function Find-Control($pattern) {
     Select-Object -First 1
 }
 function Invoke-Control($pattern) {
-  $control = Find-Control $pattern
+  for ($attempt=0; $attempt -lt 10; $attempt++) {
+    $control = Find-Control $pattern
+    if ($control) { break }
+    if ($attempt -eq 3 -and $pattern -match 'Add' -and $protocols -contains 'ms-widgetboard') {
+      Start-Process 'ms-widgetboard:'
+    }
+    Start-Sleep 3
+    $current = Find-Board
+    if ($current) { $script:board = $current }
+  }
   if (!$control) {
-    $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Select-Object -First 45 | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name }
+    $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } | Select-Object -First 60 | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name }
     throw "Missing Widgets control $pattern"
   }
   $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep 4
 }
-Invoke-Control '^Add widgets?$'
+Invoke-Control '^Add widgets?\b|^Customize widgets$'
 Invoke-Control '^PixelTunes'
 if (!(Find-Control 'Connect Spotify')) { throw 'PixelTunes card did not render in the widget picker' }
 Write-Host 'PixelTunes widget discovered with Connect Spotify control'
