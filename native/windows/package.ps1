@@ -5,7 +5,15 @@ $tools = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\ma
 if (!$tools) { throw 'Install the Windows SDK' }
 try {
   Copy-Item release/PixelTunes-win32-x64 $stage -Recurse
-  dotnet publish native/windows/Provider.csproj -c Release -o "$stage/Widgets"
+  # The Windows App SDK resource tasks require Visual Studio's full MSBuild.
+  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+  $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+  if (!$msbuild) { throw 'Visual Studio MSBuild and Windows application development tools are required' }
+  & $msbuild native/windows/Provider.csproj /restore /t:Publish /p:Configuration=Release "/p:PublishDir=$stage\Widgets" /verbosity:minimal
+  $probe = Start-Process -FilePath "$stage/Widgets/Provider.exe" -ArgumentList '--self-test' -PassThru
+  if (!$probe.WaitForExit(20000)) { $probe.Kill(); throw 'Provider self-test timed out' }
+  if ($probe.ExitCode -ne 0) { throw "Provider self-test failed $($probe.ExitCode)" }
+  Write-Host 'Widget provider card and command checks passed'
   New-Item "$stage/Public" -ItemType Directory
   Copy-Item public/icon-192.png "$stage/Public/Icon.png"
   Copy-Item public/favicon-32x32.png "$stage/Public/Small.png"

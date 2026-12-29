@@ -337,12 +337,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {window.electronAPI && <section className="border-2 p-2 space-y-1">
+            {window.electronAPI.isWindows && <>
+              <h3 className="font-bold">Windows system tray</h3>
+              <p>Find the vinyl beside the clock or under the hidden icons arrow. Hover to preview, click to pin or dismiss, and right-click for playback and window options.</p>
+            </>}
             <h3 className="font-bold">Native Widgets</h3>
             <p>{window.electronAPI.nativePlatform === 'darwin'
               ? 'macOS 14+ · Right-click your desktop → Edit Widgets → PixelTunes.'
               : window.electronAPI.nativePlatform === 'win32'
                 ? 'Windows 11 · Open Widgets with Win + W → Add widgets → PixelTunes.'
-                : 'Requires a widget-enabled macOS 14+ app or Windows 11 MSIX.'}</p>
+                : window.electronAPI.isWindows
+                  ? 'The portable player includes the tray. To add PixelTunes to the Widgets board, install the Windows 11 MSIX and launch it from Start.'
+                  : 'Requires a widget-enabled macOS 14+ app or Windows 11 MSIX.'}</p>
             <p>Follows player theme ({currentTheme.name}) and art ({artMode}). Keep PixelTunes running for controls.</p>
           </section>}
           {/* Theme Palette */}

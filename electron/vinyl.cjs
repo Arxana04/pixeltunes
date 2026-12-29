@@ -33,7 +33,35 @@ function frame(source, scale, index) {
   return out;
 }
 
-function frames(nativeImage, icon) {
+// Windows does not tint template images. Use opaque contrasting grooves
+// inside the disc so it reads against both light and dark taskbars.
+function colorize(bitmap, scale) {
+  for (let i = 0; i < bitmap.length; i += 4) {
+    const pixel = i / 4;
+    const x = (pixel % (16 * scale) + 0.5) / scale - 6.5;
+    const y = (Math.floor(pixel / (16 * scale)) + 0.5) / scale - 7.5;
+    const r = x*x + y*y;
+    const coverage = bitmap[i+3] / 255;
+    const inside = r < 42.25;
+    const pink = r < 7 || x > 6;
+    const ink = pink ? [202, 148, 255] : [255, 235, 214]; // BGRA
+    const base = inside ? [67, 25, 27] : [0,0,0];
+    for (let c = 0; c < 3; c++) bitmap[i+c] = Math.round(base[c]*(1-coverage) + ink[c]*coverage);
+    if (inside) bitmap[i+3] = 255;
+  }
+  return bitmap;
+}
+
+function windowsIcon(nativeImage, source) {
+  const image = nativeImage.createFromBitmap(colorize(source.toBitmap({scaleFactor:1}),1), {width:16,height:16});
+  const retina = source.toBitmap({scaleFactor:2});
+  if (retina.length === 32*32*4) image.addRepresentation({
+    scaleFactor:2, width:32, height:32, buffer:colorize(retina,2),
+  });
+  return image;
+}
+
+function frames(nativeImage, icon, windows) {
   const normal = icon.toBitmap({ scaleFactor: 1 });
   const retina = icon.toBitmap({ scaleFactor: 2 });
   if (normal.length !== 16 * 16 * 4) return [];
@@ -42,16 +70,18 @@ function frames(nativeImage, icon) {
     if (retina.length === 32 * 32 * 4) {
       image.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: frame(retina, 2, index) });
     }
+    if (windows) return windowsIcon(nativeImage, image);
     image.setTemplateImage(true);
     return image;
   });
 }
 
-function animator(nativeImage, icon, clock = globalThis) {
+function animator(nativeImage, icon, clock = globalThis, windows = false) {
+  const still = windows ? windowsIcon(nativeImage, icon) : icon;
   let cache, timer, target, index = 0;
   function stop() {
     if (timer !== undefined) clock.clearInterval(timer);
-    if (target && !target.isDestroyed()) target.setImage(icon);
+    if (target && !target.isDestroyed()) target.setImage(still);
     timer = undefined;
     target = null;
   }
@@ -64,12 +94,12 @@ function animator(nativeImage, icon, clock = globalThis) {
     if (!playing || !tray || tray.isDestroyed()) return stop();
     if (target === tray) return;
     stop();
-    cache ??= frames(nativeImage, icon);
+    cache ??= frames(nativeImage, icon, windows);
     if (!cache.length) return;
     target = tray;
     tick();
     timer = clock.setInterval(tick, 100);
   }
-  return { sync, stop };
+  return { sync, stop, still };
 }
 module.exports = { animator };

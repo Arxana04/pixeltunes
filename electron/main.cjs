@@ -7,6 +7,7 @@ const playerSizes = require('../src/types/playerSizes.json');
 const { results: authResults, sendSpotifyResult } = require('./spotify-result.cjs');
 
 const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
 const appIconPath = fs.existsSync(path.join(__dirname, 'assets', 'icon.png'))
   ? path.join(__dirname, 'assets', 'icon.png')
   : path.join(__dirname, '../assets/pixeltunes-icon.png');
@@ -692,15 +693,15 @@ function buildTrayMenu() {
     { type: 'separator' },
     {
       label: currentPlaybackInfo.isPlaying ? '❚❚ Pause' : '▶ Play',
-      click: () => forwardAction('toggle', isMac ? { source: 'tray' } : undefined),
+      click: () => forwardAction('toggle', (isMac || isWindows) ? { source: 'tray' } : undefined),
     },
     {
       label: '▶▶ Next Track',
-      click: () => forwardAction('next', isMac ? { source: 'tray' } : undefined),
+      click: () => forwardAction('next', (isMac || isWindows) ? { source: 'tray' } : undefined),
     },
     {
       label: '◀◀ Previous Track',
-      click: () => forwardAction('previous', isMac ? { source: 'tray' } : undefined),
+      click: () => forwardAction('previous', (isMac || isWindows) ? { source: 'tray' } : undefined),
     },
     { type: 'separator' },
     isPlayerActive
@@ -799,6 +800,9 @@ function buildTrayMenu() {
         }
       },
     },
+    ...(isWindows ? [{
+      label: popup.pinned() ? 'Unpin Mini Player' : 'Pin Mini Player', click: popup.pin,
+    }] : []),
     { label: 'Open Spotify', click: () => { void openSpotify(); } },
     { type: 'separator' },
     { label: 'PixelTunes v1.2.2', enabled: false },
@@ -876,7 +880,7 @@ function updateTrayDisplay() {
   const tooltipText = currentPlaybackInfo.title
     ? `${currentPlaybackInfo.isPlaying ? '▶' : '❚❚'} ${currentPlaybackInfo.artist ? `${currentPlaybackInfo.artist} - ` : ''}${currentPlaybackInfo.title}`
     : 'PixelTunes: No Track Playing';
-  tray.setToolTip(tooltipText);
+  tray.setToolTip(isWindows ? Array.from(tooltipText).slice(0, 62).join('') : tooltipText);
 
   if (isMac) {
     // Prefer the template icon over the title when the active app crowds the menu bar.
@@ -951,7 +955,7 @@ function createPopoverWindow() {
     if (!isQuitting) contents.reload();
   });
   contents.on('before-input-event', (event, input) => {
-    if (isMac && input.type === 'keyDown' && input.key === 'Escape') {
+    if ((isMac || isWindows) && input.type === 'keyDown' && input.key === 'Escape') {
       event.preventDefault();
       popup.close();
     }
@@ -1036,9 +1040,8 @@ const macTrayId = 'df371ccd-b163-47fb-89b9-f555af144bc6';
 
 function createMenuBar() {
   if (tray && !tray.isDestroyed()) return tray;
-  const winIcon = path.join(__dirname, 'assets', 'PixelTunes.ico');
-  const icon = nativeImage.createFromPath(isMac ? path.join(__dirname, 'assets', 'PixelTunesTemplate.png')
-    : fs.existsSync(winIcon) ? winIcon : appIconPath);
+  const icon = nativeImage.createFromPath(isMac || isWindows
+    ? path.join(__dirname, 'assets', 'PixelTunesTemplate.png') : appIconPath);
   if (isMac && !icon.isEmpty()) icon.setTemplateImage(true);
   const image = icon.isEmpty() ? appIconPath : icon;
   if (isMac) {
@@ -1051,7 +1054,8 @@ function createMenuBar() {
     if (!icon.isEmpty()) vinyl ??= require('./vinyl.cjs').animator(nativeImage, icon);
     tray = new Tray(image, macTrayId);
   } else {
-    tray = new Tray(image);
+    if (isWindows && !icon.isEmpty()) vinyl ??= require('./vinyl.cjs').animator(nativeImage, icon, globalThis, true);
+    tray = new Tray(vinyl?.still ?? image);
   }
   updateTrayDisplay();
   if (isMac) {
@@ -1064,7 +1068,14 @@ function createMenuBar() {
       if (controllerReady) forwardAction('menu-click');
     });
   } else {
-    tray.on('click', popup.pin);
+    if (isWindows) {
+      tray.on('mouse-enter', popup.enter);
+      tray.on('mouse-leave', popup.leave);
+    }
+    tray.on('click', () => {
+      if (isWindows && controllerReady) forwardAction('menu-click');
+      popup.pin();
+    });
   }
   tray.on('right-click', () => {
     const menu = buildTrayMenu();
@@ -1212,7 +1223,7 @@ ipcMain.on('playback:action-send', (event, message) => {
   if (!widget.validAction(action, payload, currentPlaybackState?.durationMs)) return;
   const value = action === 'volume' ? { volumePercent: payload.volumePercent }
     : action === 'seek' ? { positionMs: payload.positionMs } : undefined;
-  forwardAction(action, isMac ? { ...value, source: 'popover' } : value);
+  forwardAction(action, (isMac || isWindows) ? { ...value, source: 'popover' } : value);
 });
 ipcMain.on('window:show-player', event => {
   if (!fromPopup(event) && !fromApp(event)) return;
@@ -1222,7 +1233,7 @@ ipcMain.on('window:show-player', event => {
   showPlayer();
 });
 ipcMain.on('popover:hide', (event, escape) => {
-  if (fromPopup(event) && (!escape || !popup.pinned())) popup.close();
+  if (fromPopup(event) && (isWindows || !escape || !popup.pinned())) popup.close();
 });
 ipcMain.on('popover:interaction', (event, kind, active) => {
   // The volume overlay is inside the panel bounds. It mustn't keep the panel

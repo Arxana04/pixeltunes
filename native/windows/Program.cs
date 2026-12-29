@@ -23,7 +23,7 @@ public class Factory : IFactory {
 }
 
 record State(int schemaVersion, string title, string artist, string status, string themeId,
-    string artwork, bool canToggle, bool canSkip, bool isPlaying, long updatedAt, double progressMs, double durationMs);
+    string artwork, bool canToggle, bool canPrevious, bool canNext, bool isPlaying, long updatedAt, double progressMs, double durationMs, string session, string source);
 
 sealed partial class Program : IWidgetProvider {
     [DllImport("ole32.dll")]
@@ -31,8 +31,8 @@ sealed partial class Program : IWidgetProvider {
         uint context, uint flags, out uint cookie);
     [DllImport("ole32.dll")] static extern int CoRevokeClassObject(uint cookie);
     internal static readonly Program Current = new();
-    static readonly string Root = Path.Combine(ApplicationData.Current.LocalFolder.Path, "NativeWidget");
-    static readonly string FilePath = Path.Combine(Root,"state.json");
+    static string Root;
+    static string FilePath => Path.Combine(Root,"state.json");
     static readonly Dictionary<string,Dictionary<string,string>> Themes =
         JsonSerializer.Deserialize<Dictionary<string,Dictionary<string,string>>>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"themes.json")));
     readonly HashSet<string> active = new();
@@ -51,40 +51,66 @@ sealed partial class Program : IWidgetProvider {
     static bool Closed(State s) => s == null || s.status == "closed" ||
         (DateTime.UtcNow-File.GetLastWriteTimeUtc(FilePath)).TotalMinutes > 3;
     static object Action(string verb,string title) => new { type="Action.Execute", verb, title };
-    static void Update(string id) {
-        var s = Read();
+    static (string template,string data) Card(State s) {
         var actions = new List<object>();
         if (!Closed(s)) {
             if (s.status == "disconnected") actions.Add(Action("connect","Connect Spotify"));
-            if (s.canSkip) actions.Add(Action("previous","⏮"));
-            if (s.canToggle) actions.Add(Action("toggle", s.isPlaying ? "Ⅱ" : "▶"));
-            if (s.canSkip) actions.Add(Action("next","⏭"));
+            if (s.canPrevious) actions.Add(Action("previous","⏮"));
+            if (s.canToggle && s.status != "disconnected") actions.Add(Action("toggle", s.isPlaying ? "Ⅱ" : "▶"));
+            if (s.canNext) actions.Add(Action("next","⏭"));
         }
         var body = new List<object>();
         var theme = Themes[s?.themeId ?? "inspo"];
         body.Add(new { type="TextBlock", text="♫ PixelTunes · " + (Closed(s) ? "Open PixelTunes" : s.status),
             weight="Bolder", color=theme["id"] switch { "gameboy" or "mint" => "Good", "amber" => "Warning", _ => "Accent" }, fontType="Monospace" });
+        var columns = new List<object>();
         if (s?.artwork.StartsWith("iVBORw0KGgo") == true)
-            body.Add(new {type="Image",url="data:image/png;base64,"+s.artwork,size="Small",altText="Cover"});
-        body.Add(new {type="TextBlock",text="${title}",weight="Bolder",spacing="Small"});
-        body.Add(new {type="TextBlock",text="${artist}",spacing="None",isSubtle=true});
-        var options = new WidgetUpdateRequestOptions(id) {
-            Template = JsonSerializer.Serialize(new {type="AdaptiveCard",version="1.5",body,actions}),
-            Data = JsonSerializer.Serialize(new {title=string.IsNullOrEmpty(s?.title) ? "No track" : s.title,
-                artist=s?.artist ?? "", theme=theme["name"]})
-        };
+            columns.Add(new { type="Column",width="auto",items=new[] {
+                new {type="Image",url="data:image/png;base64,"+s.artwork,size="Small",altText="Cover"}
+            }});
+        columns.Add(new { type="Column",width="stretch",items=new object[] {
+            new {type="TextBlock",text="${title}",weight="Bolder",maxLines=1},
+            new {type="TextBlock",text="${artist}",spacing="None",isSubtle=true,maxLines=1}
+        }});
+        body.Add(new {type="ColumnSet",columns});
+        if (!Closed(s) && s.durationMs > 0) {
+            string Clock(double ms) => $"{(int)(ms/60000)}:{(int)(ms/1000)%60:00}";
+            body.Add(new {type="TextBlock", text=Clock(s.progressMs)+" / "+Clock(s.durationMs),
+                fontType="Monospace",size="Small",spacing="Small",isSubtle=true});
+        }
+        return (JsonSerializer.Serialize(new {type="AdaptiveCard",version="1.5",body,actions}),
+            JsonSerializer.Serialize(new {title=string.IsNullOrEmpty(s?.title) ? "No track" : s.title,
+                artist=s?.artist ?? "", theme=theme["name"]}));
+    }
+    static void Update(string id) {
+        var (template,data) = Card(Read());
+        var options = new WidgetUpdateRequestOptions(id) { Template = template, Data = data };
         try { WidgetManager.GetDefault().UpdateWidget(options); }
         catch (COMException) { }
     }
-    public void OnActionInvoked(WidgetActionInvokedArgs args) {
-        var s = Read();
-        var verb = args.Verb;
-        if (Closed(s) || !(verb switch {
-            "next" or "previous" => s.canSkip, "toggle" => s.canToggle,
-            "connect" => s.status == "disconnected", _ => false })) return;
-        var temp = Path.Combine(Root,Guid.NewGuid().ToString());
-        File.WriteAllText(temp,verb);
-        File.Move(temp,Path.Combine(Root,"command"),true);
+    public void OnActionInvoked(WidgetActionInvokedArgs args) => Queue(args.Verb);
+    static long lastStamp;
+    static void Queue(string verb) {
+        lock (Current.gate) {
+            var s = Read();
+            if (Closed(s) || !Guid.TryParse(s.session, out _) || !(verb switch {
+                "next" => s.canNext, "previous" => s.canPrevious,
+                "toggle" => s.canToggle && s.status != "disconnected",
+                "connect" => s.status == "disconnected", _ => false })) return;
+            var stamp = lastStamp = Math.Max(lastStamp + 1,
+                (DateTime.UtcNow.Ticks - DateTime.UnixEpoch.Ticks) / 10);
+            long created = stamp / 1000;
+            var id = Guid.NewGuid().ToString();
+            var dir = Path.Combine(Root,"commands");
+            var temp = Path.Combine(dir,id+".tmp");
+            try {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(temp,JsonSerializer.Serialize(new {
+                    id, created, expires=created+15000, action=verb, s.session
+                }));
+                File.Move(temp,Path.Combine(dir,$"{stamp:D16}-{id}.json"));
+            } catch (IOException) { }
+        }
     }
     public void Activate(WidgetContext context) {
         lock(gate) active.Add(context.Id);
@@ -103,6 +129,24 @@ sealed partial class Program : IWidgetProvider {
     }
     [MTAThread]
     static void Main(string[] args) {
+        if (args.SequenceEqual(new[]{"--self-test"})) {
+            Root = Directory.CreateTempSubdirectory("PixelTunesTest").FullName;
+            try {
+                var state = new State(1,"Track","Artist","playing","inspo","",true,false,true,true,
+                    0,12000,125000,Guid.NewGuid().ToString(),"spotify");
+                File.WriteAllText(FilePath,JsonSerializer.Serialize(state));
+                var card = Card(Read());
+                if (!card.template.Contains("toggle") || !card.template.Contains("next") ||
+                    card.template.Contains("previous") || !card.data.Contains("Track")) throw new Exception("Invalid card");
+                Queue("next"); Queue("toggle"); Queue("previous"); Queue("unknown");
+                var files = Directory.GetFiles(Path.Combine(Root,"commands"),"*.json").Order().ToArray();
+                if (files.Length!=2 || !File.ReadAllText(files[0]).Contains("next")) throw new Exception("Bad queue");
+                File.SetLastWriteTimeUtc(FilePath,DateTime.UtcNow.AddMinutes(-4));
+                if (Card(Read()).template.Contains("toggle")) throw new Exception("Stale action");
+            } finally { Directory.Delete(Root,true); }
+            return;
+        }
+        Root = Path.Combine(ApplicationData.Current.LocalFolder.Path, "NativeWidget");
         Directory.CreateDirectory(Root);
         if (args.SequenceEqual(new[]{"--folder"})) {
             using var writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false));
@@ -117,6 +161,7 @@ sealed partial class Program : IWidgetProvider {
         Marshal.ThrowExceptionForHR(CoRegisterClassObject(id,new Factory(),4,1,out var cookie));
         while (true) {
             Thread.Sleep(15000);
+            if (Closed(Read())) Current.Refresh();
             lock(Current.gate) if (Current.active.Count == 0 && Environment.TickCount64-Current.lastUse > 60000) break;
         }
         CoRevokeClassObject(cookie);

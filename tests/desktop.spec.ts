@@ -418,7 +418,7 @@ test('tray and widget share playback while hidden and restore independent settin
       api.broadcastPlaybackState!({ title: 'invalid' });
     });
     expect(await bounds()).toEqual(saved);
-    if (process.platform === 'darwin') {
+    if (['darwin','win32'].includes(process.platform)) {
       await app.evaluate(({Tray}) => {
         const samples = (globalThis as any).vinylFrames = [new Set(), new Set()];
         const original = Tray.prototype.setImage;
@@ -435,7 +435,7 @@ test('tray and widget share playback while hidden and restore independent settin
     }
     await capsule.getByTitle('Play', { exact: true }).click();
     await expect(capsule.getByTitle('Pause', { exact: true })).toBeVisible();
-    if (process.platform === 'darwin') {
+    if (['darwin','win32'].includes(process.platform)) {
       await expect.poll(() => app.evaluate(() => Math.min(...(globalThis as any).vinylFrames.map((set: Set<string>) => set.size))),
         { timeout: 6000, message: 'Expected distinct standard and Retina frames delivered to the native tray' }).toBeGreaterThan(8);
     }

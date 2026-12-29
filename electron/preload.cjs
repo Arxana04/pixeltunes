@@ -10,6 +10,7 @@ try {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+  isWindows: process.platform === 'win32',
   nativePlatform: ipcRenderer.sendSync('native:platform'),
   isMenuBarApp: new URLSearchParams(location.search).get('view') === 'menubar',
   minimize: () => ipcRenderer.send('window:minimize'),

@@ -47,7 +47,7 @@ function allowed(action, state) {
 function start(app, dispatch) {
   const bridge = path.join(process.resourcesPath, '../MacOS/WidgetBridge');
   const session = randomUUID();
-  let root, group, last, timer, watcher, stopQueue, reloadWidget;
+  let root, group, last, timer, stopQueue, reloadWidget;
   try {
     if (process.platform === 'darwin' && fs.existsSync(bridge)) {
       group = fs.readFileSync(path.join(process.resourcesPath, 'widget-group'), 'utf8').trim();
@@ -60,23 +60,7 @@ function start(app, dispatch) {
     }
     if (!root || !path.isAbsolute(root)) return;
     fs.mkdirSync(root, {recursive:true, mode:0o700});
-    if (group) {
-      stopQueue = listen(root, (action,token) => token === session && allowed(action,last),dispatch,() => schedule(true));
-    } else {
-      const command = path.join(root, 'command');
-      fs.rmSync(command, {force:true});
-      watcher = fs.watch(root, (_, file) => {
-        if (file && file !== 'command') return;
-        try {
-          const info = fs.lstatSync(command);
-          if (!info.isFile() || info.size > 12 || Math.abs(Date.now()-info.mtimeMs)>15000) return;
-          const action = fs.readFileSync(command, 'utf8');
-          fs.unlinkSync(command);
-          if (allowed(action, last)) dispatch(action);
-        } catch (e) { if (e.code !== 'ENOENT') console.warn('Widget command unavailable'); }
-      });
-      watcher.on('error', () => console.warn('Widget command watcher stopped'));
-    }
+    stopQueue = listen(root, (action,token) => token === session && allowed(action,last),dispatch,() => schedule(true));
     const dest = path.join(root, 'state.json');
     function write(state) {
       try {
@@ -102,7 +86,6 @@ function start(app, dispatch) {
     }, 60000);
     app.once('before-quit', () => {
       clearInterval(heartbeat);
-      watcher?.close();
       stopQueue?.();
       clearTimeout(timer);
       if (last) { write({...last,status:'closed',canToggle:false,canSkip:false}); reload(); }

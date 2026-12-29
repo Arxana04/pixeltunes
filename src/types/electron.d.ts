@@ -9,6 +9,7 @@ declare module 'react' {
 
 export interface ElectronAPI {
   isElectron: boolean;
+  isWindows?: boolean;
   nativePlatform?: string;
   isMenuBarApp: boolean;
   minimize: () => void;
