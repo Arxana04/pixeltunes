@@ -481,7 +481,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
                 const target = device?.id ?? undefined;
                 const repeat = repeatState === 'off' ? 'context' : repeatState === 'context' ? 'track' : 'off';
                 const methods: Record<string, () => Promise<boolean>> = {
-                  toggle: () => isPlaying ? pauseSpotify(target) : playSpotify(target,true),
+                  toggle: () => isPlaying ? pauseSpotify(target) : playSpotify(target,true,device?.is_active === true),
                   previous: () => previousTrackSpotify(target),
                   next: () => nextTrackSpotify(target),
                   shuffle: () => toggleShuffleSpotify(!shuffleState,target),
@@ -490,10 +490,10 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
                 if (await runSpotifyCommand(methods[action], undefined, true)) {
                   // HTTP 204 means accepted. Reconcile with the same player poll before
                   // acknowledging and advancing the serial widget queue.
-                  for (const delay of [250,550,1000]) {
-                    await new Promise(resolve => setTimeout(resolve,delay));
+                  for (const step of [0,1,2]) {
+                    if (!await window.electronAPI?.widgetWait?.(id,step)) break;
                     await onPollSpotify?.();
-                    await new Promise(resolve => setTimeout(resolve,40));
+                    if (!await window.electronAPI?.widgetWait?.(id,3)) break;
                     const confirmed = currentState.current;
                     if (!confirmed) continue;
                     ok = action === 'toggle' ? confirmed.is_playing !== isPlaying :
@@ -506,7 +506,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
                 }
               }
               // Let React publish the controller update before the next queued press.
-              await new Promise(resolve => setTimeout(resolve, 40));
+              if (!isSpotifyConnected) await window.electronAPI?.widgetWait?.(id,3);
             }
           } finally { window.electronAPI?.widgetResult?.(id,ok); }
         })();

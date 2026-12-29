@@ -1056,6 +1056,13 @@ ipcMain.on('window:set-size', (event, dimensions) => {
 
 let publishNative;
 const widgetRequests = new Map();
+// Hidden Chromium windows throttle short timers to seconds. Keep only the
+// bounded Spotify reconciliation delays in the main process.
+handle('native:wait', async (id, step) => {
+  if (!widgetRequests.has(id) || !Number.isInteger(step) || step < 0 || step > 3) return false;
+  await new Promise(resolve => setTimeout(resolve, [65, 180, 500, 25][step]));
+  return widgetRequests.has(id);
+});
 ipcMain.on('native:result', (event, id, ok) => {
   if (fromApp(event)) widgetRequests.get(id)?.(ok === true);
 });

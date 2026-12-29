@@ -61,7 +61,7 @@ function start(app, dispatch) {
     if (!root || !path.isAbsolute(root)) return;
     fs.mkdirSync(root, {recursive:true, mode:0o700});
     if (group) {
-      stopQueue = listen(root, (action,token) => token === session && allowed(action,last),dispatch,schedule);
+      stopQueue = listen(root, (action,token) => token === session && allowed(action,last),dispatch,() => schedule(true));
     } else {
       const command = path.join(root, 'command');
       fs.rmSync(command, {force:true});
@@ -91,8 +91,10 @@ function start(app, dispatch) {
         reloadWidget();
       }
     }
-    function schedule() {
-      if (group && !timer) timer = setTimeout(reload, 650);
+    function schedule(urgent = false) {
+      if (!group) return;
+      if (urgent) clearTimeout(timer);
+      if (urgent || !timer) timer = setTimeout(reload, urgent ? 35 : 180);
     }
     // A paused renderer may emit no events. Keep liveness separate from playback time.
     const heartbeat = setInterval(() => {

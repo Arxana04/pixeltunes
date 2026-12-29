@@ -170,8 +170,14 @@ function deviceQuery(deviceId?: string) {
   return deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
 }
 
-export async function play(deviceId?: string, resumeOnly = false): Promise<boolean> {
+export async function play(deviceId?: string, resumeOnly = false, active = false): Promise<boolean> {
   try {
+    // A confirmed active Connect device needs no second /devices round trip.
+    if (resumeOnly && active && deviceId) {
+      const response = await spotifyRequest('PUT', `/me/player/play${deviceQuery(deviceId)}`);
+      if (response.status !== 404) return response.ok;
+      deviceId = undefined;
+    }
     const device = await ensureActivePlaybackDevice(deviceId) ??
       (deviceId ? await ensureActivePlaybackDevice() : null);
     if (!device) return false;

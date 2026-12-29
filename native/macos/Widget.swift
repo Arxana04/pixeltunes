@@ -76,8 +76,8 @@ private actor Transport {
 private func sendCommand(_ action: String) async throws {
     do {
         let (file,id) = try await Transport.shared.enqueue(action)
-        for _ in 0..<50 {
-            try await Task.sleep(nanoseconds: 100_000_000)
+        for attempt in 0..<62 {
+            try await Task.sleep(nanoseconds: attempt < 16 ? 25_000_000 : 100_000_000)
             if let data = try? Data(contentsOf:file),
                let ack = try? JSONDecoder().decode(Receipt.self, from:data), ack.id == id {
                 log.info("stage=receipt id=\(id, privacy: .public) result=\(ack.result, privacy: .public)")
