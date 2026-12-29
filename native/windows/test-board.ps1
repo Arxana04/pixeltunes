@@ -140,11 +140,11 @@ function Invoke-Control($pattern) {
       }
     }
     if ($pattern -match 'PixelTunes') {
-      $picker = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Add widgets|Widget picker|Pick widgets' } | Select-Object -First 1
+      $picker = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Add widgets|Widget ?picker|Pick widgets' } | Select-Object -First 1
       if ($picker) { $script:board = $picker; $control = Find-Control $pattern }
     }
     if ($control) { break }
-    if ($attempt -eq 3 -and $pattern -match 'Add' -and $protocols -contains 'ms-widgetboard') {
+    if ($attempt -eq 5 -and $pattern -match 'Add' -and $protocols -contains 'ms-widgetboard') {
       Start-Process 'ms-widgetboard:'
     }
     Start-Sleep 3
@@ -189,7 +189,7 @@ function Save-Board($stage) {
   if (!$capture.WaitForExit(12000)) { $capture.Kill() }
 }
 function Pin-Button {
-  $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+  $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match '^(Add widget|Pin|Pin widget)$' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
 }
 for ($tryPin=0; $tryPin -lt 3; $tryPin++) {
   try {
@@ -198,7 +198,8 @@ for ($tryPin=0; $tryPin -lt 3; $tryPin++) {
     if (!(Find-Control 'PixelTunes')) { throw 'Picker closed during selection' }
     $pin = Pin-Button
     if (!$pin) { throw 'Picker not ready' }
-    Save-Window (Find-Control '^Add widget$') 'picker-dialog'
+    if ($board.Current.Name -eq 'WidgetPicker') { Save-Window $board 'picker-dialog' }
+    else { Save-Window (Find-Control '^Add widget$') 'picker-dialog' }
     Save-Board picker
     $pin = Pin-Button
     if ($pin) { break }
@@ -209,7 +210,7 @@ for ($tryPin=0; $tryPin -lt 3; $tryPin++) {
 }
 if (!$pin) { throw 'No pin button for PixelTunes' }
 $pin.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-Start-Sleep 10
+Start-Sleep 18
 $board = Find-Board
 if (!$board) { Start-Process 'ms-widgets:'; Start-Sleep 10; $board = Find-Board }
 Save-Board pinned
