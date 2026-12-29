@@ -16,6 +16,7 @@ public class Factory : IFactory {
     public int CreateInstance(IntPtr outer, ref Guid iid, out IntPtr instance) {
         instance = IntPtr.Zero;
         if (outer != IntPtr.Zero) return unchecked((int)0x80040110);
+        Program.Trace("Factory " + iid);
         var ptr = MarshalInspectable<IWidgetProvider>.FromManaged(Program.Current);
         try { return Marshal.QueryInterface(ptr, in iid, out instance); }
         finally { Marshal.Release(ptr); }
@@ -31,6 +32,12 @@ sealed partial class Program : IWidgetProvider {
         uint context, uint flags, out uint cookie);
     [DllImport("ole32.dll")] static extern int CoRevokeClassObject(uint cookie);
     internal static readonly Program Current = new();
+    internal static void Trace(string message) {
+        try {
+            if (Root != null && File.Exists(Path.Combine(Root, "trace.enabled")))
+                File.AppendAllText(Path.Combine(Root, "provider.log"), message + Environment.NewLine);
+        } catch (IOException) { }
+    }
     static string Root;
     static string FilePath => Path.Combine(Root,"state.json");
     static readonly Dictionary<string,Dictionary<string,string>> Themes =
@@ -83,10 +90,13 @@ sealed partial class Program : IWidgetProvider {
                 artist=s?.artist ?? "", theme=theme["name"]}));
     }
     static void Update(string id) {
+        Trace("Update");
+        try {
         var (template,data) = Card(Read());
         var options = new WidgetUpdateRequestOptions(id) { Template = template, Data = data };
-        try { WidgetManager.GetDefault().UpdateWidget(options); }
-        catch (COMException) { }
+        WidgetManager.GetDefault().UpdateWidget(options);
+        Trace("Updated");
+        } catch (Exception ex) { Trace($"Update failed {ex.GetType().Name} {ex.HResult:X8} {ex.Message}"); }
     }
     public void OnActionInvoked(WidgetActionInvokedArgs args) => Queue(args.Verb);
     static long lastStamp;
@@ -153,6 +163,8 @@ sealed partial class Program : IWidgetProvider {
             writer.Write(Root);
             return;
         }
+        ComWrappersSupport.InitializeComWrappers();
+        Trace("Started");
         using var watcher = new FileSystemWatcher(Root,"state.json");
         watcher.Renamed += (_,_) => Current.Refresh();
         watcher.Created += (_,_) => Current.Refresh();
@@ -162,7 +174,7 @@ sealed partial class Program : IWidgetProvider {
         while (true) {
             Thread.Sleep(15000);
             if (Closed(Read())) Current.Refresh();
-            lock(Current.gate) if (Current.active.Count == 0 && Environment.TickCount64-Current.lastUse > 60000) break;
+            lock(Current.gate) if (Current.active.Count == 0 && Environment.TickCount64-Current.lastUse > 120000) break;
         }
         CoRevokeClassObject(cookie);
     }

@@ -24,6 +24,9 @@ try {
   $provider = $manifest.SelectSingleNode("//*[local-name()='AppExtension' and @Name='com.microsoft.windows.widgets']")
   if (!$provider -or !$provider.SelectSingleNode(".//*[local-name()='Definition' and @Id='PixelTunesNowPlaying']")) { throw 'Missing widget registration' }
   Write-Host "Installed $($installed.PackageFullName) and verified widget declaration"
+  $traceRoot = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalState\NativeWidget"
+  New-Item -Force -Type Directory $traceRoot | Out-Null
+  New-Item -Type File "$traceRoot\trace.enabled" | Out-Null
   $clsid = [guid]'fce61991-7a62-45da-9971-19b212a52eb3'
   $instance = [Activator]::CreateInstance([type]::GetTypeFromCLSID($clsid))
   if (!$instance) { throw 'Widget provider COM activation failed' }
@@ -69,6 +72,7 @@ public static class Launch {
     if ($ack.result -ne 'ok' -or $ack.id -ne $id) { throw 'Missing command receipt' }
     Write-Host 'Installed player acknowledged the widget connection command'
   } finally {
+    Get-Content "$traceRoot\provider.log" -ErrorAction SilentlyContinue | Select-Object -Last 25
     $player = Get-Process -Id $playerId -ErrorAction SilentlyContinue
     if ($player -and $player.ProcessName -eq 'PixelTunes') { Stop-Process -Id $playerId }
   }

@@ -24,7 +24,7 @@
        <ProviderIcons><Icon Path="Public\Icon.png"/></ProviderIcons>
        <Activation><CreateInstance ClassId="fce61991-7a62-45da-9971-19b212a52eb3"/></Activation>
        <Definitions><Definition Id="PixelTunesNowPlaying" DisplayName="PixelTunes — Now Playing" Description="Control music with PixelTunes running">
-        <Capabilities><Capability><Size Name="small"/></Capability></Capabilities>
+        <Capabilities><Capability><Size Name="small"/></Capability><Capability><Size Name="medium"/></Capability></Capabilities>
         <ThemeResources>
          <Icons><Icon Path="Public\Icon.png"/></Icons>
          <Screenshots><Screenshot Path="Public\Cover.png" DisplayAltText="PixelTunes default pixel cover"/></Screenshots>

@@ -1,12 +1,8 @@
 name: Windows 11 Widgets board
 on:
   workflow_call:
-  push:
-    branches: [widget-dev/recovery]
-    paths: ['native/windows/runner-runtime.ps1','native/windows/test-board.ps1']
 permissions:
   contents: read
-  actions: read
 jobs:
   board:
     runs-on: windows-11-arm
@@ -21,8 +17,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: PixelTunes-Windows-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event_name == 'push' && '52596241822' || github.run_id }}
       - shell: powershell
         timeout-minutes: 3
         continue-on-error: true
