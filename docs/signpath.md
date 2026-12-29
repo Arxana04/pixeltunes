@@ -7,3 +7,7 @@ After approval, authorize the SignPath GitHub integration for this repository on
 Set the repository variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG and MSIX_PUBLISHER to the assigned values. Store a submitter-only token as the Actions secret SIGNPATH_API_TOKEN. Never commit it or provide it in chat. Enable SIGNPATH_ENABLED=true last. This switch is independent of macOS signing and takes precedence over the legacy PFX path.
 
 Review the commit and signing request within 30 minutes. An approval timeout or failed Windows trust check blocks publication. The intermediate signing-input artifact is unsigned and excluded from release downloads. Development runs use only disposable certificates on hosted VMs. Never ask users to install a test certificate.
+
+## Free Windows 11 checks
+
+The Windows tray and widget workflow builds the package on Windows Server and passes the same run's artifact to the GitHub-hosted windows-11-arm runner. The x64 player runs under Windows emulation. The runner signs a disposable copy, installs it, activates the provider and opens the real Widgets board via Win+W or the registered shell protocols. The picker check requires a visible PixelTunes entry and Connect Spotify control. A missing picker is a failed UI check, even if installation passed. The script never presses Connect Spotify. The separate Server test injects a synthetic connection command with Spotify launch disabled.

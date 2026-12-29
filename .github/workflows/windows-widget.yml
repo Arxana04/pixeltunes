@@ -52,3 +52,7 @@ jobs:
       - name: Verify MSIX installation and native COM activation on hosted Windows
         shell: powershell
         run: ./native/windows/test-install.ps1
+
+  windows11:
+    needs: windows
+    uses: ./.github/workflows/windows-board.yml

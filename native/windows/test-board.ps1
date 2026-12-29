@@ -56,9 +56,15 @@ function Invoke-Control($pattern) {
         $repaired = $true
         Start-Sleep 30
         Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
-        Start-Process 'ms-widgets:'
-        Start-Sleep 10
         $script:board = Find-Board
+        if (!$board) {
+          Start-Process 'ms-widgets:'
+          for ($i=0; $i -lt 15; $i++) {
+            Start-Sleep 3
+            $script:board = Find-Board
+            if ($board) { break }
+          }
+        }
         if (!$board) { throw 'Widgets board closed after repair' }
         continue
       }
