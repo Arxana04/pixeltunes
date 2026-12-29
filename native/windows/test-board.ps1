@@ -178,18 +178,30 @@ function Invoke-Control($pattern) {
   Save-Shot "invoked-$attempt"
 }
 Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
-Invoke-Control '^Add widgets?\b|^Customize widgets$'
-Invoke-Control '^PixelTunes'
-$board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Pin|Connect|Add widget' } | ForEach-Object { Write-Host 'Picker' $_.Current.Name $_.Current.ControlType.ProgrammaticName }
-function Save-Board($stage) {
-  Save-Window $board "$stage-board"
-  $capture = Start-Process python.exe -ArgumentList @('native/windows/capture-board.py', $board.Current.NativeWindowHandle, "captures/$stage.png") -NoNewWindow -PassThru
-  if (!$capture.WaitForExit(12000)) { $capture.Kill() }
+for ($wait=0;$wait -lt 25;$wait++) {
+  if (Find-Control 'Weather|Start of Feed|Discover dashboard|Sign in to save') { break }
+  Start-Sleep 2
 }
-$dialog = Find-Control '^Add widget$'
-Save-Window $dialog 'picker-dialog'
-Save-Board picker
-$pin = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+Start-Sleep 5
+function Pin-Button {
+  $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Add widget' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | Select-Object -First 1
+}
+for ($tryPin=0; $tryPin -lt 3; $tryPin++) {
+  try {
+    if (!(Find-Control '^PixelTunes$')) { Invoke-Control '^Add widgets?\b|^Customize widgets$' }
+    Invoke-Control '^PixelTunes$'
+    if (!(Find-Control 'PixelTunes')) { throw 'Picker closed during selection' }
+    $pin = Pin-Button
+    if (!$pin) { throw 'Picker not ready' }
+    Save-Window (Find-Control '^Add widget$') 'picker-dialog'
+    Save-Board picker
+    $pin = Pin-Button
+    if ($pin) { break }
+  } catch { Write-Warning $_ }
+  Start-Process 'ms-widgets:'
+  Start-Sleep 10
+  $board = Find-Board
+}
 if (!$pin) { throw 'No pin button for PixelTunes' }
 $pin.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 Start-Sleep 10
