@@ -213,8 +213,47 @@ $pin.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 Start-Sleep 18
 $board = Find-Board
 if (!$board) { Start-Process 'ms-widgets:'; Start-Sleep 10; $board = Find-Board }
+function Reveal-Card {
+  $all = $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+  $target = $all | Where-Object { $_.Current.Name -match 'Connect Spotify|PixelTunes|Ready to Play' } | Select-Object -First 1
+  if ($target) {
+    Write-Host 'Card' $target.Current.Name $target.Current.BoundingRectangle
+    $view = $target
+    while ($view -and $view.Current.Name -ne $board.Current.Name) {
+      $scrollItem = $null
+      if ($view.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scrollItem)) {
+        $scrollItem.ScrollIntoView()
+        break
+      }
+      $view = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($view)
+    }
+  }
+  if (!(Find-Control 'Connect Spotify')) {
+    foreach ($element in $all) {
+      $r = $element.Current.BoundingRectangle
+      if ($r.Width -lt 180 -or $r.X -gt 120 -or $r.Height -lt 150) { continue }
+      $scroll = $null
+      if ($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable) {
+        Write-Host 'Scrolling' $element.Current.Name $r
+        $scroll.SetScrollPercent(-1,100)
+      }
+    }
+  }
+}
+for ($attempt=0; $attempt -lt 8; $attempt++) {
+  if ((Find-Control 'Connect Spotify') -or (Find-Control '^Error adding your widget')) { break }
+  try { Reveal-Card } catch { Write-Warning $_ }
+  Start-Sleep 4
+  if ($attempt -eq 3 -and !(Find-Control 'Connect Spotify')) {
+    Start-Process 'ms-widgets:'
+    Start-Sleep 6
+    if (!(Find-Board)) { Start-Process 'ms-widgets:'; Start-Sleep 6 }
+    $newBoard = Find-Board
+    if ($newBoard) { $board = $newBoard }
+  }
+}
+Start-Sleep 2
 Save-Board pinned
-$board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'PixelTunes|Spotify|failed|error|Ready|track|unavailable' } | ForEach-Object { Write-Host 'Pinned' $_.Current.Name $_.Current.BoundingRectangle }
 if (Find-Control '^Error adding your widget') {
   Get-Process *Widget*,Provider -ErrorAction SilentlyContinue | ForEach-Object { Write-Host 'Host' $_.Name $_.Id }
   Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-4); Level=2 } -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.Message.Substring(0,[Math]::Min($_.Message.Length,300)) }
