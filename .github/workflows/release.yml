@@ -93,10 +93,18 @@ jobs:
       - run: npm ci
       - run: npx playwright install chromium
       - run: npm test
+      - name: Package private Mac build
+        if: runner.os == 'macOS'
+        run: npm run package:mac -- "$ARCH"
+      - name: Sign private Mac build
+        if: runner.os == 'macOS'
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh "release/PixelTunes-darwin-$ARCH/PixelTunes.app"
       - name: Archive macOS app
         if: runner.os == 'macOS'
         run: |
-          npm run package:mac -- "$ARCH"
           bundle="release/PixelTunes-darwin-$ARCH/PixelTunes.app"
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "PixelTunes-$ASSET.zip"

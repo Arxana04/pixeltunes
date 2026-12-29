@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2
+: "${PT_PRIVATE_P12:?Missing publisher certificate}" "${PT_PRIVATE_PASSWORD:?Missing certificate password}"
+tmp=$(mktemp -d)
+key="$tmp/publisher.keychain-db"
+cleanup() {
+  security delete-keychain "$key" || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+password=$(openssl rand -hex 32)
+security create-keychain -p "$password" "$key"
+security unlock-keychain -p "$password" "$key"
+security list-keychains -d user -s "$key" "$HOME/Library/Keychains/login.keychain-db"
+printf '%s' "$PT_PRIVATE_P12" | base64 -D > "$tmp/key.p12"
+security import "$tmp/key.p12" -k "$key" -P "$PT_PRIVATE_PASSWORD" -T /usr/bin/codesign -x
+unset PT_PRIVATE_P12 PT_PRIVATE_PASSWORD
+rm "$tmp/key.p12"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$key" >/dev/null
+for app in "$@"; do
+  bash native/macos/sign-host.sh "$app"
+done

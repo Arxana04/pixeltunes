@@ -101,21 +101,19 @@ The installed app replaced the minimal diagnostic under ~/Applications. PluginKi
 
 ### Keeping the same Keychain identity in private Mac test builds
 
-The CI zip is ad hoc. For a private update series, the publisher can create one
-self-signed Code Signing certificate in Keychain Access via Certificate Assistant,
-keep its private key on the signing Mac and use the same certificate for each build.
-Do not distribute the key, change system trust or grant all apps Keychain access.
-Verify the artifact source before signing. Extract each full CI zip and run on the
-publisher Mac with the certificate's 40-digit SHA-1 fingerprint (without spaces).
+Mac packaging signs the Electron host with the certificate pinned in
+`native/macos/private-signing.sha1`. The publisher Mac holds its private key
+in the login Keychain. Hosted builds import PT_PRIVATE_P12 and PT_PRIVATE_PASSWORD
+only in the signing step using a disposable keychain. Restrict workflow changes
+and repository write access to trusted publishers. If the key is unavailable,
+packaging must fail instead of distributing an ad hoc update.
 
-```sh
-native/macos/sign-development.sh "$CERT_SHA1" "$PWD/PixelTunes.app" "$PWD/PixelTunes-private.zip"
-```
+To repackage a verified older ad hoc build locally, use
+`native/macos/sign-development.sh /path/PixelTunes.app /absolute/new.zip`.
+The first migration can require Keychain approval. Keep the bundle ID, signing
+certificate and Spotify profile unchanged for subsequent upgrades. Renew before
+29 December 2046 and plan an approval migration for a different certificate.
+Self-signing provides no Apple notarization. Use Developer ID for public releases.
 
-Distribute only the resulting private test zip to testers in this series. The script
-signs the Electron host that uses Keychain and keeps the nested development components
-unchanged. Moving from ad hoc to this identity can require fresh approval. Test two
-successive builds on a test Mac with the same profile and verify Spotify restores
-without another prompt. Switching back to a raw CI zip breaks continuity.
-Self-signing does not provide Apple notarization or public distribution trust.
-Use the Developer ID release pipeline for public releases.
+Push a commit containing `[session-check]` to widget-dev/recovery to run
+the isolated three-build Keychain test with simulated Spotify responses.

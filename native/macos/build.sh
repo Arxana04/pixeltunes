@@ -93,3 +93,8 @@ if [[ "$mode" == minimal && -n "${WIDGET_REPORT_DIR:-}" ]]; then
   bash native/macos/inspect.sh "$control" "$arch" > "$WIDGET_REPORT_DIR/control.txt" 2>&1
   ditto -c -k --keepParent "$control" "$WIDGET_REPORT_DIR/DiagnosticHost.zip"
 fi
+
+# Hosted packaging signs separately so build scripts never inherit the key.
+if [[ "$sign" == - && ${GITHUB_ACTIONS:-} != true && "$mode" == full ]]; then
+  bash native/macos/sign-host.sh "$1"
+fi

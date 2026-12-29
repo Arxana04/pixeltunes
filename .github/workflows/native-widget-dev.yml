@@ -15,7 +15,7 @@ on:
         options: [minimal, full]
         default: minimal
       signing_mode:
-        description: Diagnostic signing only
+        description: Initial packaging signature
         type: choice
         options: [adhoc]
         default: adhoc
@@ -64,6 +64,13 @@ jobs:
         run: |
           exec > >(tee diagnostics/build.txt) 2>&1
           node scripts/package-desktop.mjs darwin "$ARCH"
+      - name: Sign PixelTunes host
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh "release/PixelTunes-darwin-$ARCH/PixelTunes.app"
+      - name: Verify signed archive
+        run: |
           app="release/PixelTunes-darwin-$ARCH/PixelTunes.app"
           archive="PixelTunes-macOS-$ARCH-widget-$WIDGET_MODE.zip"
           ditto -c -k --keepParent "$app" "$archive"
@@ -87,3 +94,30 @@ jobs:
         run: |
           npx playwright install chromium firefox webkit
           npx playwright test --workers=2 --timeout=90000
+  session-update:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[session-check]')
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: |
+          npm ci
+          node -p "require('electron')"
+          bash native/macos/session-probe.sh
+      - name: Sign all test builds with the publisher identity
+        env:
+          PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
+          PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
+        run: bash native/macos/sign-ci.sh "$RUNNER_TEMP"/{1,2,3}/PixelTunes.app
+      - name: Restore and rotate the encrypted session across upgrades
+        timeout-minutes: 2
+        run: |
+          export PROBE_PROFILE=$(mktemp -d)
+          for version in 1 2 3; do
+            PROBE_VERSION=$version "$RUNNER_TEMP/$version/PixelTunes.app/Contents/MacOS/Electron"
+          done
