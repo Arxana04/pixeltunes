@@ -62,7 +62,7 @@ export async function validateSpotifyToken(playbackVerified = false): Promise<{
   try {
     if (!await getAccessToken()) {
       if (isSessionStorageLocked()) {
-        return { valid: false, error: 'PixelTunes couldn’t read your saved Spotify session. Restart PixelTunes to retry or reconnect here.' };
+        return { valid: false, error: 'PixelTunes couldn’t read your saved Spotify session. Unlock your Keychain and restart PixelTunes. If you declined migration, reconnect here.' };
       }
       return { valid: false, retry: shouldRetrySession() };
     }

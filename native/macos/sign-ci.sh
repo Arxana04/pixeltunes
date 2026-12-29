@@ -24,6 +24,7 @@ if [[ ${1:-} == --session-prototype ]]; then
 fi
 if [[ ${1:-} == --packaged-session ]]; then
   shift
+  export PT_TEST_CLONES=1
   service="$RUNNER_TEMP"/sessions/production/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc
   codesign --force --options runtime --timestamp=none --sign "$(cat native/macos/private-signing.sha1)" "$service"
   codesign -dvvv "$service" 2> "$tmp/info"
