@@ -183,7 +183,7 @@ sealed partial class Program : IWidgetProvider {
                             Update(info.WidgetContext.Id);
                     }
                     if (widgets.Count() > 0) break;
-                } catch (Exception ex) { Trace($"Discovery failed {ex.HResult:X8} {ex.Message}"); }
+                } catch (Exception ex) { Trace($"Discovery failed {ex.HResult:X8} {ex.Message} {ex.StackTrace}"); }
             }
         });
         while (true) {
