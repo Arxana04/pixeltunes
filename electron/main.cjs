@@ -63,7 +63,7 @@ let activeRefresh = null;
 let savedSession = null;
 let currentAccess = null;
 let retryAfter = 0;
-let saveRetry;
+let storageBlocked = false;
 
 function cacheAccess(data) {
   const lifetime = data.expires_in || 3600;
@@ -94,6 +94,7 @@ async function saveRefreshToken(session, version) {
   if (version !== sessionVersion) return;
   savedSession = session;
   rememberSpotifyClientId(session.clientId);
+  if (storageBlocked) return;
   try {
     if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Storage unavailable');
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return;
@@ -105,10 +106,8 @@ async function saveRefreshToken(session, version) {
     }
   } catch {
     if (version !== sessionVersion || savedSession !== session) return;
-    clearTimeout(saveRetry);
-    saveRetry = setTimeout(() => {
-      if (savedSession === session) void saveRefreshToken(session, version);
-    }, 15000);
+    // Retrying secure storage can raise another OS password dialog.
+    storageBlocked = true;
     console.warn('[Spotify] Secure token storage is unavailable. This session is in memory.');
   }
 }
@@ -139,7 +138,7 @@ function clearSession() {
   sessionVersion++;
   currentAccess = null;
   retryAfter = 0;
-  clearTimeout(saveRetry);
+  storageBlocked = false;
   pendingLogin = null;
   savedSession = null;
   const tokenPath = getSecureTokenPath();
@@ -170,9 +169,17 @@ function performPkceTokenRefresh(rejectedToken) {
   if (Date.now() < retryAfter) return { error: 'temporarily_unavailable' };
   const version = sessionVersion;
   if (activeRefresh?.version === version) return activeRefresh.promise;
+  if (!savedSession && storageBlocked) return { error: 'secure_storage_locked' };
   const promise = (async () => {
     try {
-      const session = await loadRefreshToken();
+      let session;
+      try {
+        session = await loadRefreshToken();
+      } catch {
+        if (version !== sessionVersion) return { error: 'session_changed' };
+        storageBlocked = true;
+        return { error: 'secure_storage_locked' };
+      }
       if (!session || version !== sessionVersion) return { error: 'no_refresh_token' };
       const data = await requestToken({
         grant_type: 'refresh_token', refresh_token: session.refreshToken,
@@ -186,7 +193,7 @@ function performPkceTokenRefresh(rejectedToken) {
         retryAfter = Date.now() + (data.delay || 5000);
         return { error: data.error || 'token_request_failed' };
       }
-      if (data.refresh_token) await saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
+      if (data.refresh_token && data.refresh_token !== session.refreshToken) await saveRefreshToken({ ...session, refreshToken: data.refresh_token }, version);
       if (version !== sessionVersion) return { error: 'session_changed' };
       cacheAccess(data);
       return { access_token: data.access_token, scope: data.scope, expires_in: data.expires_in, error: data.error };
@@ -353,6 +360,7 @@ function startPersistentAuthServer() {
         }
 
         const version = ++sessionVersion;
+        storageBlocked = false;
         await saveRefreshToken({ clientId: login.clientId, refreshToken: data.refresh_token }, version);
         if (version !== sessionVersion) return redirectSpotifyResult(res, 'expired', login);
         cacheAccess(data);
@@ -1154,7 +1162,7 @@ handle('window:dock-to-menubar', () => {
   return true;
 });
 
-handle('auth:has-session', async () => Boolean(await loadRefreshToken().catch(() => null)));
+handle('auth:has-session', () => Boolean(savedSession) || fs.existsSync(getSecureTokenPath()));
 
 handle('auth:login', async (clientId, presentation) => {
   if (!await ensureAuthServerReady()) {
@@ -1226,7 +1234,6 @@ if (!app.requestSingleInstanceLock()) {
     clearTimeout(popupRecovery);
     clearTimeout(playerRecovery);
     clearTimeout(displayTimer);
-    clearTimeout(saveRetry);
     savePreferences();
     for (const name of displays) screen.off(name, scheduleRecovery);
     for (const name of wakes) powerMonitor.off(name, resumeWindows);

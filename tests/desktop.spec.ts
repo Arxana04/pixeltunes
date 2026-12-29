@@ -228,6 +228,22 @@ test('Electron sandbox, window controls, and loopback OAuth work with an isolate
       (globalThis as typeof globalThis & { testTokenBody: string }).testTokenBody));
     expect(refreshBody.get('grant_type')).toBe('refresh_token');
     expect(refreshBody.get('refresh_token')).toBe('restored-refresh');
+
+    await page.evaluate(() => window.electronAPI!.authLogout!());
+    await writeFile(`${userData}/spotify_refresh.token`, 'locked-session');
+    await app.evaluate(({ safeStorage }) => {
+      let reads = 0;
+      safeStorage.decryptStringAsync = async () => {
+        (globalThis as any).testStorageReads = ++reads;
+        throw new Error('Access denied');
+      };
+    });
+    expect(await page.evaluate(() => window.electronAPI!.authHasSession!())).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect(await page.evaluate(() => window.electronAPI!.authRefresh!())).toEqual({ error: 'secure_storage_locked' });
+    }
+    expect(await app.evaluate(() => (globalThis as any).testStorageReads)).toBe(1);
+    expect(await readFile(`${userData}/spotify_refresh.token`, 'utf8')).toBe('locked-session');
   } finally {
     await app.close();
   }

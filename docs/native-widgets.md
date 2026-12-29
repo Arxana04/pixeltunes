@@ -98,3 +98,24 @@ Both download hashes matched. The subsequent regression step failed with 58 pass
 - [Build diagnostics](https://github.com/Arxana04/pixeltunes/actions/runs/52485187394/artifacts/18130580101) have SHA-256 `725c0f51272316d812c79d506e37b72a1f7af90e33ad8b00e7771f1307faa490`.
 
 The installed app replaced the minimal diagnostic under ~/Applications. PluginKit returned one extension at the updated path. WidgetKit initially reported missing state twice before the first host write, then logged stage=timeline status=disconnected stale=false at 14:28:35 and stage=timeline status=idle stale=false at 14:29:22. Electron published Spotify as connected with no active controllable device. This verifies the installed state path and startup refresh. Desktop controls, visual comparison, placement changes, live audio, background interaction, and production signing are separate acceptance items. No native press is inferred from queue tests.
+
+### Keeping the same Keychain identity in private Mac test builds
+
+The CI zip is ad hoc. For a private update series, the publisher can create one
+self-signed Code Signing certificate in Keychain Access via Certificate Assistant,
+keep its private key on the signing Mac and use the same certificate for each build.
+Do not distribute the key, change system trust or grant all apps Keychain access.
+Verify the artifact source before signing. Extract each full CI zip and run on the
+publisher Mac with the certificate's 40-digit SHA-1 fingerprint (without spaces).
+
+```sh
+native/macos/sign-development.sh "$CERT_SHA1" "$PWD/PixelTunes.app" "$PWD/PixelTunes-private.zip"
+```
+
+Distribute only the resulting private test zip to testers in this series. The script
+signs the Electron host that uses Keychain and keeps the nested development components
+unchanged. Moving from ad hoc to this identity can require fresh approval. Test two
+successive builds on a test Mac with the same profile and verify Spotify restores
+without another prompt. Switching back to a raw CI zip breaks continuity.
+Self-signing does not provide Apple notarization or public distribution trust.
+Use the Developer ID release pipeline for public releases.

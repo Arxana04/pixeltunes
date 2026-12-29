@@ -9,6 +9,7 @@ import {
   login as authLogin,
   logout as authLogout,
   getAccessToken,
+  isSessionStorageLocked,
   shouldRetrySession,
   onSessionRevoked,
   handleWebAuthCallback,
@@ -59,7 +60,12 @@ export async function validateSpotifyToken(playbackVerified = false): Promise<{
   error?: string;
 }> {
   try {
-    if (!await getAccessToken()) return { valid: false, retry: shouldRetrySession() };
+    if (!await getAccessToken()) {
+      if (isSessionStorageLocked()) {
+        return { valid: false, error: 'PixelTunes couldn’t read your saved Spotify session. Restart PixelTunes to retry or reconnect here.' };
+      }
+      return { valid: false, retry: shouldRetrySession() };
+    }
 
     if (!playbackVerified) {
       const access = await spotifyRequest('GET', '/me/player/devices');

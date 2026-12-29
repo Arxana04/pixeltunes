@@ -32,6 +32,8 @@ export function requestScopeUpgrade(required: string[]) {
 }
 
 let retryable = false;
+let storageLocked = false;
+export function isSessionStorageLocked() { return storageLocked; }
 export function shouldRetrySession() { return retryable; }
 let activeCallback: Promise<boolean> | null = null;
 const revocationListeners = new Set<() => void>();
@@ -42,6 +44,7 @@ export function onSessionRevoked(callback: () => void) {
 }
 
 function clearAccessToken() {
+  storageLocked = false;
   retryable = false;
   grantedScopes = upgradeScopes = undefined;
   sessionVersion++;
@@ -52,6 +55,7 @@ function clearAccessToken() {
 }
 
 function setAccessToken(token: string, expiresIn = 3600, proactive = true) {
+  storageLocked = false;
   retryable = false;
   accessToken = token;
   expiresAt = Date.now() + expiresIn * 1000;
@@ -181,7 +185,8 @@ export function refresh(rejectedToken?: string): Promise<string | null> {
       setAccessToken(data.access_token, data.expires_in);
       return data.access_token;
     }
-    retryable = data.error !== 'no_refresh_token' && data.error !== 'invalid_grant';
+    storageLocked = data.error === 'secure_storage_locked';
+    retryable = !storageLocked && data.error !== 'no_refresh_token' && data.error !== 'invalid_grant';
     if (data.error === 'invalid_grant' || (data.error === 'no_refresh_token' && accessToken)) {
       if (!nativeRefresh) localStorage.removeItem(REFRESH_KEY);
       clearAccessToken();
