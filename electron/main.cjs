@@ -425,7 +425,7 @@ const layouts = { classic: [480, 273], card: [256, 368], ipod: [230, 405], capsu
 const preferences = { visible: !isMac, pinned: false, showTitle: false, bounds: {} };
 let saveTimer, displayTimer, moveTimer, popupRecovery, playerRecovery;
 let suspended = false;
-function suspendWindows() { suspended = true; }
+function suspendWindows() { suspended = true; vinyl?.stop(); }
 function resumeWindows() { suspended = false; scheduleRecovery(); refreshMenuBar(); }
 function canRestore() {
   return !isQuitting && !suspended && !(isMac && app.isHidden());
@@ -554,12 +554,16 @@ function createWindow() {
   mainWindow.webContents.on('did-start-loading', () => {
     controllerReady = false;
     currentPlaybackState = null;
+    currentPlaybackInfo.isPlaying = false;
+    vinyl?.stop();
     revision++;
     sendSnapshot();
   });
   mainWindow.webContents.on('render-process-gone', () => {
     controllerReady = false;
     currentPlaybackState = null;
+    currentPlaybackInfo.isPlaying = false;
+    vinyl?.stop();
     revision++;
     sendSnapshot();
     if (!isQuitting) mainWindow.reload();
@@ -806,7 +810,7 @@ function buildTrayMenu() {
   ]);
 }
 
-let trayTimer, titleTimer, repairTimer, trayImage;
+let trayTimer, titleTimer, repairTimer, trayImage, vinyl;
 let repairAttempted = false;
 const workspaceObservers = [];
 function trayHasRoom() {
@@ -841,6 +845,7 @@ function refreshMenuBar() {
       // At most one re-registration per outage. Never poll or relaunch the app.
       if (repairAttempted) return;
       repairAttempted = true;
+      vinyl?.stop();
       tray.destroy();
       tray = null;
       createMenuBar();
@@ -850,6 +855,7 @@ function refreshMenuBar() {
 }
 function updateTrayDisplay() {
   if (!tray || tray.isDestroyed()) return;
+  vinyl?.sync(tray, currentPlaybackInfo.isPlaying && !suspended && !isQuitting);
   const tooltipText = currentPlaybackInfo.title
     ? `${currentPlaybackInfo.isPlaying ? '▶' : '❚❚'} ${currentPlaybackInfo.artist ? `${currentPlaybackInfo.artist} - ` : ''}${currentPlaybackInfo.title}`
     : 'PixelTunes: No Track Playing';
@@ -1025,6 +1031,7 @@ function createMenuBar() {
       [`NSStatusItem Preferred Position ${macTrayId}`]: 220,
     });
     trayImage = image;
+    if (!icon.isEmpty()) vinyl ??= require('./vinyl.cjs').animator(nativeImage, icon);
     tray = new Tray(image, macTrayId);
   } else {
     tray = new Tray(image);
@@ -1277,6 +1284,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     isQuitting = true;
     popup.stop();
+    vinyl?.stop();
     clearTimeout(repairTimer);
     clearTimeout(titleTimer);
     clearTimeout(trayTimer);
