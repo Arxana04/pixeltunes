@@ -9,6 +9,42 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type 'using System.Runtime.InteropServices; public class Input { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, uint extra); }'
 Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -ErrorAction SilentlyContinue
 Get-Process *widget* -ErrorAction SilentlyContinue | Select Name,SessionId
+Add-Type -AssemblyName System.Drawing,System.Windows.Forms
+New-Item captures -ItemType Directory -Force | Out-Null
+function Save-Shot($name) {
+  $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = New-Object Drawing.Bitmap($r.Width,$r.Height)
+  $g = [Drawing.Graphics]::FromImage($b)
+  try {
+    $g.CopyFromScreen(0,0,0,0,$r.Size)
+    $b.Save("$pwd\captures\$name.png",[Drawing.Imaging.ImageFormat]::Png)
+  } finally { $g.Dispose(); $b.Dispose() }
+}
+function Find-Tray {
+  $desktop = [Windows.Automation.AutomationElement]::RootElement
+  foreach ($win in $desktop.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)) {
+    if ($win.Current.ClassName -match 'Shell_TrayWnd|TopLevelWindowForOverflowXamlIsland|NotifyIconOverflowWindow' -or $win.Current.Name -match 'overflow') {
+      $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and !$_.Current.IsOffscreen }
+    }
+  }
+}
+Start-Sleep 4
+Save-Shot player
+try {
+  $icons = Find-Tray
+  $more = $icons | Where-Object { $_.Current.Name -match 'hidden icons|overflow' } | Select-Object -First 1
+  if ($more) { $more.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2 }
+  $icons = Find-Tray
+  foreach ($icon in $icons) {
+    Write-Host 'Tray' $icon.Current.Name $icon.Current.BoundingRectangle
+    if ($icon.Current.Name -match 'PixelTunes|No Track|Lofi|[^\x00-\x7F]') {
+      $box = $icon.Current.BoundingRectangle
+      [Windows.Forms.Cursor]::Position = New-Object Drawing.Point(($box.X+$box.Width/2),($box.Y+$box.Height/2))
+    }
+  }
+  Start-Sleep 2
+  Save-Shot tray
+} catch { Write-Warning $_; Save-Shot tray }
 [Input]::keybd_event(91,91,1,0)
 [Input]::keybd_event(87,17,0,0)
 [Input]::keybd_event(87,17,2,0)
@@ -81,6 +117,7 @@ function Invoke-Control($pattern) {
     $current = Find-Board
     if ($current) { $script:board = $current }
   }
+  Save-Shot "step-$attempt"
   if (!$control) {
     $board.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } | Select-Object -First 60 | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name }
     $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { Write-Host 'Window' $_.Current.Name }
@@ -93,5 +130,6 @@ function Invoke-Control($pattern) {
 Get-AppxPackage *widget* | ForEach-Object { Write-Host $_.PackageFullName }
 Invoke-Control '^Add widgets?\b|^Customize widgets$'
 Invoke-Control '^PixelTunes'
+Save-Shot widget
 if (!(Find-Control 'Connect Spotify')) { throw 'PixelTunes card did not render in the widget picker' }
 Write-Host 'PixelTunes widget discovered with Connect Spotify control'
