@@ -171,6 +171,21 @@ sealed partial class Program : IWidgetProvider {
         watcher.EnableRaisingEvents = true;
         var id = new Guid("fce61991-7a62-45da-9971-19b212a52eb3");
         Marshal.ThrowExceptionForHR(CoRegisterClassObject(id,new Factory(),4,1,out var cookie));
+        // Registration can race the board persisting a newly pinned widget.
+        _ = Task.Run(async () => {
+            foreach (var delay in new[] { 0, 1500, 5000 }) {
+                await Task.Delay(delay);
+                try {
+                    var widgets = WidgetManager.GetDefault().GetWidgetInfos();
+                    Trace($"Registered widgets {widgets.Count()}");
+                    foreach (var info in widgets) {
+                        if (info.WidgetContext.DefinitionId == "PixelTunesNowPlaying")
+                            Update(info.WidgetContext.Id);
+                    }
+                    if (widgets.Count() > 0) break;
+                } catch (Exception ex) { Trace($"Discovery failed {ex.HResult:X8} {ex.Message}"); }
+            }
+        });
         while (true) {
             Thread.Sleep(15000);
             if (Closed(Read())) Current.Refresh();

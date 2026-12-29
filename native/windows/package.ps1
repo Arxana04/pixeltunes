@@ -10,6 +10,8 @@ try {
   $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
   if (!$msbuild) { throw 'Visual Studio MSBuild and Windows application development tools are required' }
   & $msbuild native/windows/Provider.csproj /restore /t:Publish /p:Configuration=Release "/p:PublishDir=$stage\Widgets" /verbosity:minimal
+  Get-ChildItem "$stage/Widgets" -Recurse -Filter '*Widget*.dll' | ForEach-Object { Write-Host $_.Name }
+  Get-ChildItem "$stage/Widgets" -Recurse -Filter '*.manifest' | Select-String 'WidgetManager' | ForEach-Object { Write-Host $_.Line.Substring(0,[Math]::Min(200,$_.Line.Length)) }
   $probe = Start-Process -FilePath "$stage/Widgets/Provider.exe" -ArgumentList '--self-test' -PassThru
   if (!$probe.WaitForExit(20000)) { $probe.Kill(); throw 'Provider self-test timed out' }
   if ($probe.ExitCode -ne 0) { throw "Provider self-test failed $($probe.ExitCode)" }
