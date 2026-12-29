@@ -93,11 +93,24 @@ jobs:
       - run: npm ci
       - run: npx playwright install chromium
       - run: npm test
+      - name: Sign and notarize macOS widget release
+        if: runner.os == 'macOS' && vars.NATIVE_WIDGET_RELEASE == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_IDENTITY: ${{ vars.APPLE_IDENTITY }}
+          APPLE_P12: ${{ secrets.APPLE_P12 }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          HOST_PROFILE_BASE64: ${{ secrets.HOST_PROFILE_BASE64 }}
+          WIDGET_PROFILE_BASE64: ${{ secrets.WIDGET_PROFILE_BASE64 }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ vars.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ vars.NOTARY_ISSUER }}
+        run: bash native/macos/release.sh
       - name: Package private Mac build
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && vars.NATIVE_WIDGET_RELEASE != 'true'
         run: npm run package:mac -- "$ARCH"
       - name: Sign private Mac build
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && vars.NATIVE_WIDGET_RELEASE != 'true'
         env:
           PT_PRIVATE_P12: ${{ secrets.PT_PRIVATE_P12 }}
           PT_PRIVATE_PASSWORD: ${{ secrets.PT_PRIVATE_PASSWORD }}
@@ -106,6 +119,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           bundle="release/PixelTunes-darwin-$ARCH/PixelTunes.app"
+          test -x "$bundle/Contents/PlugIns/PixelTunesWidgets.appex/Contents/MacOS/PixelTunesWidgets"
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "PixelTunes-$ASSET.zip"
           # Drag-to-install disk image: the app plus an /Applications shortcut.
@@ -124,12 +138,30 @@ jobs:
           $bundle = "release/PixelTunes-win32-$env:ARCH"
           if (!(Test-Path "$bundle/PixelTunes.exe")) { throw "Missing PixelTunes.exe" }
           Compress-Archive -Path $bundle -DestinationPath "PixelTunes-$env:ASSET.zip"
+      - name: Package signed Windows widget
+        if: runner.os == 'Windows' && vars.NATIVE_WIDGET_RELEASE == 'true'
+        shell: pwsh
+        env:
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          PFX_DATA: ${{ secrets.MSIX_PFX }}
+          PFX_PASSWORD: ${{ secrets.MSIX_PASSWORD }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'widget.pfx'
+          [IO.File]::WriteAllBytes($path,[Convert]::FromBase64String($env:PFX_DATA))
+          $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $path
+          Remove-Item Env:PFX_PASSWORD,Env:PFX_DATA
+          $env:MSIX_CERT_SHA1 = $cert.Thumbprint
+          if (!$env:MSIX_CERT_SHA1) { throw 'Missing signing certificate' }
+          ./native/windows/package.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
           path: |
             PixelTunes-${{ matrix.asset }}.zip
             PixelTunes-${{ matrix.asset }}.dmg
+            PixelTunes-${{ matrix.asset }}.msix
           if-no-files-found: error
           compression-level: 0
 
