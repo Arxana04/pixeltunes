@@ -57,6 +57,7 @@ public static class Launch {
     $state = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
     if (!$state.session -or $state.schemaVersion -ne 1 -or $state.status -ne 'disconnected') { throw 'Unexpected initial widget snapshot' }
     Write-Host 'Installed Electron player published fresh LocalState'
+    if ($env:PIXELTUNES_CHECK_BOARD -eq '1') { & "$PSScriptRoot/test-board.ps1" }
     $id = [guid]::NewGuid().ToString()
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $cmd = @{id=$id; action='connect'; session=$state.session; created=$now; expires=$now+15000} | ConvertTo-Json -Compress

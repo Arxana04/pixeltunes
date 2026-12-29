@@ -220,3 +220,15 @@ Distributed under the [MIT License](LICENSE).
 <a href="#top"><b>▲ Back to Top</b></a>
 
 </div>
+
+## Code signing policy
+
+Windows MSIX signing through SignPath is pending approval. Only packages explicitly marked as signed and verified in release builds should be treated as signed. Portable ZIPs and CI test packages are outside this policy.
+
+For approved SignPath releases, the attribution will be “Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).”
+
+Repository maintainers with write access commit and review changes. External contributions require maintainer review. The repository owner [Arxana04](https://github.com/Arxana04) approves signing requests for reviewed releases from main. Signing participants must enable MFA on GitHub and SignPath.
+
+### Windows player privacy
+
+Connecting Spotify sends authorization, library and playback requests to [Spotify](https://www.spotify.com/legal/privacy-policy/). Spotify artwork may be fetched from its image servers. The player shares current playback metadata and control requests with its widget through local files. The release workflow sends the MSIX build to SignPath for signing. It does not need any listener's Spotify credentials.

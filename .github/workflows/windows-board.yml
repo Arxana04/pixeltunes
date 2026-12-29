@@ -1,8 +1,9 @@
 name: Windows 11 Widgets board
 on:
+  workflow_call:
   push:
     branches: [widget-dev/recovery]
-    paths: ['.github/workflows/windows-board.yml']
+    paths: ['native/windows/test-board.ps1']
 permissions:
   contents: read
   actions: read
@@ -11,6 +12,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 10
     env:
+      PIXELTUNES_CHECK_BOARD: '1'
       PIXELTUNES_SKIP_SPOTIFY_LAUNCH: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -20,40 +22,7 @@ jobs:
         with:
           name: PixelTunes-Windows-x64
           github-token: ${{ github.token }}
-          run-id: 52596241822
+          run-id: ${{ github.event_name == 'push' && '52596241822' || github.run_id }}
       - name: Test installed MSIX under Windows 11 x64 emulation
         shell: powershell
         run: ./native/windows/test-install.ps1
-      - name: Check interactive Windows shell and Widgets host
-        if: always()
-        shell: powershell
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select Caption,BuildNumber
-          Write-Host "Interactive $([Environment]::UserInteractive) session $((Get-Process -Id $PID).SessionId)"
-          Get-Process explorer,Widgets -ErrorAction SilentlyContinue | Select Name,SessionId
-          $pack = Get-AppxPackage MicrosoftWindows.Client.WebExperience
-          Write-Host "Web Experience Pack $($pack.PackageFullName)"
-          if (!$pack -or ![Environment]::UserInteractive) { throw 'Widgets board unavailable' }
-          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-          Add-Type 'using System.Runtime.InteropServices; public class Input { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, uint extra); }'
-          Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -ErrorAction SilentlyContinue
-          Get-Process *widget* -ErrorAction SilentlyContinue | Select Name,SessionId
-          [Input]::keybd_event(91,91,1,0)
-          [Input]::keybd_event(87,17,0,0)
-          [Input]::keybd_event(87,17,2,0)
-          [Input]::keybd_event(91,91,3,0)
-          Start-Sleep 8
-          $root = [Windows.Automation.AutomationElement]::RootElement
-          $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
-          $titles = $windows | ForEach-Object { $_.Current.Name }
-          Write-Host "Shell windows $titles"
-          if (!($titles -match 'Widgets')) {
-            $xml = Get-AppxPackageManifest $pack.PackageFullName
-            $protocols = $xml.SelectNodes("//*[local-name()='Protocol']") | ForEach-Object { $_.Name }
-            Write-Host "Protocols $protocols"
-            if ($protocols -contains 'ms-widgets') { Start-Process 'ms-widgets:'; Start-Sleep 12 }
-            Get-Process *widget* -ErrorAction SilentlyContinue | Select Name,SessionId
-            $titles = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-            Write-Host "Shell windows $titles"
-          }
-          if (!($titles -match 'Widgets')) { throw 'Win+W did not expose a Widgets window' }
