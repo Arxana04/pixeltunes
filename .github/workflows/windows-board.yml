@@ -1,0 +1,33 @@
+name: Windows 11 Widgets board
+on:
+  push:
+    branches: [widget-dev/recovery]
+    paths: ['.github/workflows/windows-board.yml']
+permissions:
+  contents: read
+jobs:
+  board:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check interactive Windows shell and Widgets host
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select Caption,BuildNumber
+          Write-Host "Interactive $([Environment]::UserInteractive) session $((Get-Process -Id $PID).SessionId)"
+          Get-Process explorer,Widgets -ErrorAction SilentlyContinue | Select Name,SessionId
+          $pack = Get-AppxPackage MicrosoftWindows.Client.WebExperience
+          Write-Host "Web Experience Pack $($pack.PackageFullName)"
+          if (!$pack -or ![Environment]::UserInteractive) { throw 'Widgets board unavailable' }
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          Add-Type 'using System.Runtime.InteropServices; public class Input { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, uint extra); }'
+          [Input]::keybd_event(91,0,0,0)
+          [Input]::keybd_event(87,0,0,0)
+          [Input]::keybd_event(87,0,2,0)
+          [Input]::keybd_event(91,0,2,0)
+          Start-Sleep 8
+          $root = [Windows.Automation.AutomationElement]::RootElement
+          $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+          $titles = $windows | ForEach-Object { $_.Current.Name }
+          Write-Host "Shell windows $titles"
+          if (!($titles -match 'Widgets')) { throw 'Win+W did not expose a Widgets window' }
