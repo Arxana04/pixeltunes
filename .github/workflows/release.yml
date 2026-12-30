@@ -12,6 +12,10 @@ on:
         required: true
         type: boolean
         default: false
+      allow_unverified_130:
+        description: 'v1.3.0 Preview only — disclose incomplete live Spotify checks'
+        type: boolean
+        default: false
       preview:
         description: 'Preview release: allow a Spotify app still in Development mode (only allowlisted Spotify accounts can sign in)'
         required: false
@@ -42,6 +46,7 @@ jobs:
       SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID || inputs.spotify_client_id }}
       SPOTIFY_PUBLIC_ACCESS_APPROVED: ${{ vars.SPOTIFY_PUBLIC_ACCESS_APPROVED }}
       SPOTIFY_VERIFIED: ${{ inputs.spotify_verified }}
+      EXCEPTION: ${{ inputs.allow_unverified_130 }}
     steps:
       - name: Check public release prerequisites
         run: |
@@ -50,9 +55,16 @@ jobs:
             echo "::error::Use a release version in MAJOR.MINOR.PATCH format."
             exit 1
           fi
-          if ! [[ "$SPOTIFY_CLIENT_ID" =~ ^[[:xdigit:]]{32}$ && "$SPOTIFY_VERIFIED" == true ]]; then
+          if ! [[ "$SPOTIFY_CLIENT_ID" =~ ^[[:xdigit:]]{32}$ ]]; then
             echo "::error::Configure a Spotify Client ID and verify live sign-in, playlists and playback before releasing."
             exit 1
+          fi
+          if [[ "$SPOTIFY_VERIFIED" != true ]]; then
+            if [[ "$RELEASE_VERSION" != 1.3.0 || "$RELEASE_PREVIEW" != true || "$EXCEPTION" != true ]]; then
+              echo "::error::Fresh-account Spotify checks are required."
+              exit 1
+            fi
+            echo "::warning::Approved preview exception for v1.3.0. Live Spotify tests are incomplete."
           fi
           if [[ "$SPOTIFY_PUBLIC_ACCESS_APPROVED" != true && "$RELEASE_PREVIEW" != true ]]; then
             echo "::error::The Spotify app is not approved for public access. Run with preview=true to publish a preview release instead."
@@ -235,12 +247,19 @@ jobs:
           git diff-index --quiet HEAD || git commit -m "chore(release): v$RELEASE_VERSION"
           git tag "v$RELEASE_VERSION"
           git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/v$RELEASE_VERSION"
+          for asset in macos-{arm64,x64}.{dmg,zip} windows-x64.zip; do
+            test -s "archives/PixelTunes-$asset"
+          done
           policy="[Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#code-signing-policy)"
           if [[ "$RELEASE_PREVIEW" == true ]]; then
+            disclosure=""
+            if [[ "${{ inputs.spotify_verified }}" != true ]]; then
+              disclosure="Fresh-account Spotify sign-in, playlists and playback have not been verified on both platforms. The Mac builds use a private signing certificate and are not Apple-notarized. The unsigned Windows x64 ZIP includes the tray player. The native Windows Widgets board requires a separate MSIX, which is not included."
+            fi
             # Marked latest so the website's /releases/latest/download links resolve.
             gh release create "v$RELEASE_VERSION" archives/PixelTunes-* --verify-tag --generate-notes --latest \
               --title "PixelTunes v$RELEASE_VERSION (Preview)" \
-              --notes "> **Preview build.** The PixelTunes Spotify app is still in Spotify Development mode, so Spotify sign-in only works for accounts the maintainer has allowlisted. The built-in lo-fi radio works for everyone. $policy"
+              --notes "> **Preview build.** The PixelTunes Spotify app is still in Spotify Development mode, so Spotify sign-in only works for accounts the maintainer has allowlisted. The built-in lo-fi radio works for everyone. $disclosure $policy"
           else
             gh release create "v$RELEASE_VERSION" archives/PixelTunes-* --verify-tag --generate-notes --notes "$policy"
           fi
