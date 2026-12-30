@@ -165,7 +165,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
             <Download className="w-3.5 h-3.5" />
           </span>
           <span className="font-silkscreen text-[9px] text-[#191244]/80 mt-0.5">
-            Windows 10 / 11 · x64 Portable (.zip) · {DOWNLOAD_LINKS.version}
+            Windows 10 / 11 · x64 Setup (.exe) · {DOWNLOAD_LINKS.version}
           </span>
         </div>
       </a>
@@ -188,7 +188,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
             <Download className="w-3 h-3 text-[#8fa2d4]" />
           </span>
           <span className="font-silkscreen text-[8.5px] text-[#cbd5e1]/70 mt-0.5">
-            x64 Portable (.zip) · No install required
+            x64 Setup (.exe) · No extraction needed
           </span>
         </div>
       </a>
@@ -209,7 +209,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-silkscreen text-[#cbd5e1]/70 pt-1">
         <div className="flex items-center gap-2">
           <span className="text-[#57f287]">●</span>
-          <span>Portable, zero installer bloat, runs offline with built-in lo-fi audio.</span>
+          <span>The built-in lo-fi library plays offline.</span>
         </div>
 
         {onTryWebPlayer && (

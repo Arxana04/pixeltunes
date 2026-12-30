@@ -105,7 +105,9 @@ On macOS, click the disc and note icon in the menu bar to show or hide the playe
 
 To build a standalone macOS app for your Mac’s architecture, run `npm run package:mac`. Open `release/PixelTunes-darwin-<arch>/PixelTunes.app` or drag it into Applications. The build uses a local ad-hoc signature.
 
-On x64 Windows, run `npm run package:windows` to build the portable app. Run `PixelTunes.exe` inside `release/PixelTunes-win32-x64` and keep it with the accompanying files. The portable build is unsigned.
+For Windows 10 or 11 x64, download [PixelTunes Setup](https://github.com/Arxana04/pixeltunes/releases/latest/download/PixelTunes-Setup-x64.exe). Run it and choose Install. Setup adds a Start menu entry and offers a desktop shortcut. Remove it through Settings → Apps. The installer is unsigned and Windows may display a publisher warning. The EXE and ZIP include the system tray player. Windows Widgets board integration requires the separate MSIX.
+
+To build the portable app on x64 Windows, run `npm run package:windows` to build the portable app. Run `PixelTunes.exe` inside `release/PixelTunes-win32-x64` and keep it with the accompanying files. The portable build is unsigned. With Inno Setup 6 installed, run `pwsh -File native/windows/installer.ps1` after packaging to produce `PixelTunes-Setup-x64.exe`.
 
 ---
 
@@ -223,7 +225,7 @@ Distributed under the [MIT License](LICENSE).
 
 ## Code signing policy
 
-Windows MSIX signing through SignPath is pending approval. Only packages explicitly marked as signed and verified in release builds should be treated as signed. Portable ZIPs and CI test packages are outside this policy.
+Windows MSIX signing through SignPath is pending approval. Only packages explicitly marked as signed and verified in release builds should be treated as signed. Windows EXE installers, portable ZIPs and CI test packages are outside this policy.
 
 For approved SignPath releases, the attribution will be “Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).”
 

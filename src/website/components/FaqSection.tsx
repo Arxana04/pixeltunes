@@ -27,7 +27,7 @@ const FAQS: FaqItem[] = [
   },
   {
     q: 'How do I install PixelTunes on Windows?',
-    a: 'PixelTunes on Windows is packaged as a portable 64-bit application. Unzip "PixelTunes-windows-x64.zip" into any folder of your choice (such as Documents or Desktop) and double-click PixelTunes.exe. It does not require administrator privileges or an installer.',
+    a: 'Download PixelTunes-Setup-x64.exe, run it, and choose Install. Open PixelTunes from the Start menu. No extraction or administrator account is required. The installer is unsigned, so Windows may show a publisher warning. The portable ZIP is also available on GitHub.',
   },
   {
     q: 'Can I keep PixelTunes pinned on top of my code editor or games?',

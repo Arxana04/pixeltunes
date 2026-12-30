@@ -160,6 +160,9 @@ jobs:
           $bundle = "release/PixelTunes-win32-$env:ARCH"
           if (!(Test-Path "$bundle/PixelTunes.exe")) { throw "Missing PixelTunes.exe" }
           Compress-Archive -Path $bundle -DestinationPath "PixelTunes-$env:ASSET.zip"
+      - name: Build and verify Windows installer
+        if: runner.os == 'Windows'
+        run: ./native/windows/installer.ps1
       - name: Build SignPath input
         if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
         env:
@@ -218,6 +221,7 @@ jobs:
             PixelTunes-${{ matrix.asset }}.zip
             PixelTunes-${{ matrix.asset }}.dmg
             PixelTunes-${{ matrix.asset }}.msix
+            PixelTunes-Setup-x64.exe
           if-no-files-found: error
           compression-level: 0
 
@@ -254,7 +258,7 @@ jobs:
           git diff-index --quiet HEAD || git commit -m "chore(release): v$RELEASE_VERSION"
           git tag "v$RELEASE_VERSION"
           git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/v$RELEASE_VERSION"
-          for asset in macos-{arm64,x64}.{dmg,zip} windows-x64.zip; do
+          for asset in macos-{arm64,x64}.{dmg,zip} windows-x64.zip Setup-x64.exe; do
             test -s "archives/PixelTunes-$asset"
           done
           policy="[Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#code-signing-policy)"

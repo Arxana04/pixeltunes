@@ -20,7 +20,7 @@ export const SpecsComparison: React.FC = () => {
             MAC & WINDOWS NATIVE.
           </h2>
           <p className="mt-3 text-sm sm:text-base font-sans text-[#cbd5e1] max-w-xl">
-            Clean portable packages with zero registry bloat or background updater services.
+            Choose the download for your computer.
           </p>
         </div>
 
@@ -103,7 +103,7 @@ export const SpecsComparison: React.FC = () => {
                     </div>
                     <div>
                       <h3 className="font-pixel text-[13px] text-[#fffdf5]">WINDOWS DESKTOP</h3>
-                      <p className="font-silkscreen text-[8.5px] text-[#cbd5e1]/70">PORTABLE X64 ARCHITECTURE</p>
+                      <p className="font-silkscreen text-[8.5px] text-[#cbd5e1]/70">X64 INSTALLER</p>
                     </div>
                   </div>
                   <span className="px-2 py-0.5 bg-[#2c2269] text-[#9df0cf] font-pixel text-[7.5px] border border-[#9df0cf]/50">
@@ -114,7 +114,7 @@ export const SpecsComparison: React.FC = () => {
                 <ul className="space-y-3 font-silkscreen text-[10px] text-[#cbd5e1] mb-8">
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
-                    <span>Portable x64 executable: runs from any folder or USB drive</span>
+                    <span>Install from one EXE without extracting files</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
@@ -130,7 +130,7 @@ export const SpecsComparison: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
-                    <span>No installer, no UAC prompts, zero clutter left in Registry</span>
+                    <span>Start menu shortcut and optional desktop shortcut</span>
                   </li>
                 </ul>
               </div>
@@ -143,10 +143,10 @@ export const SpecsComparison: React.FC = () => {
                   }}
                   className="py-3 px-4 bg-[#9df0cf] hover:bg-[#b4c4ec] text-[#191244] border-2 border-[#191244] font-pixel text-[10px] font-bold text-center shadow-pixel-sm active:translate-y-0.5 transition-all"
                 >
-                  DOWNLOAD WINDOWS (X64 PORTABLE)
+                  DOWNLOAD WINDOWS (X64 EXE)
                 </a>
                 <span className="text-center font-silkscreen text-[8.5px] text-[#cbd5e1]/70 mt-1">
-                  PixelTunes-windows-x64.zip · Extract and launch PixelTunes.exe
+                  PixelTunes-Setup-x64.exe · Run to install
                 </span>
               </div>
             </div>
