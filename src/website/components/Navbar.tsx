@@ -23,7 +23,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPlayer }) => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const downloadUrl = osInfo.isMac ? DOWNLOAD_LINKS.macArm64 : DOWNLOAD_LINKS.windowsX64;
+  const downloadUrl = osInfo.isMac ? '#downloads' : DOWNLOAD_LINKS.windowsX64;
 
   return (
     <header

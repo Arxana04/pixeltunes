@@ -73,7 +73,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
               <Download className="w-3.5 h-3.5" />
             </span>
             <span className="font-silkscreen text-[9px] text-[#191244]/80 mt-0.5">
-              Apple Silicon (M1/M2/M3/M4) · {DOWNLOAD_LINKS.version}
+              Apple Silicon (.dmg) · {DOWNLOAD_LINKS.version}
             </span>
           </div>
         </a>
@@ -82,6 +82,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
         <button
           type="button"
           onClick={() => setShowMacDropdown((v) => !v)}
+          aria-expanded={showMacDropdown}
           title="Choose Intel (x64) or Apple Silicon (arm64)"
           className="px-3 bg-[#ffd269] hover:bg-[#ffbe42] text-[#191244] border-3 border-l-0 border-[#191244] flex items-center justify-center cursor-pointer transition-colors"
         >
@@ -101,7 +102,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
               }}
               className="p-2 bg-[#261b5c] hover:bg-[#34247d] border border-[#fec5db]/40 text-[#fffdf5] text-[10px] flex items-center justify-between transition-colors"
             >
-              <span>Apple Silicon (M1/M2/M3/M4)</span>
+              <span>Apple Silicon (.dmg)</span>
               <span className="text-[#ffd269] text-[8px] font-pixel">RECOMMENDED</span>
             </a>
             <a
@@ -137,7 +138,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
             <Download className="w-3 h-3 text-[#8fa2d4]" />
           </span>
           <span className="font-silkscreen text-[8.5px] text-[#cbd5e1]/70 mt-0.5">
-            Apple Silicon & Intel (.dmg)
+            Apple Silicon (.dmg) · {DOWNLOAD_LINKS.version}
           </span>
         </div>
       </a>
@@ -188,7 +189,7 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
             <Download className="w-3 h-3 text-[#8fa2d4]" />
           </span>
           <span className="font-silkscreen text-[8.5px] text-[#cbd5e1]/70 mt-0.5">
-            x64 Setup (.exe) · No extraction needed
+            x64 Setup (.exe) · {DOWNLOAD_LINKS.version}
           </span>
         </div>
       </a>
@@ -209,7 +210,12 @@ export const DownloadButtons: React.FC<DownloadButtonsProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-silkscreen text-[#cbd5e1]/70 pt-1">
         <div className="flex items-center gap-2">
           <span className="text-[#57f287]">●</span>
-          <span>The built-in lo-fi library plays offline.</span>
+          <a href={DOWNLOAD_LINKS.macX64} className="underline hover:text-white" onClick={handleDownloadClick}>
+            Download for Intel Mac (.dmg)
+          </a>
+          <a href={DOWNLOAD_LINKS.latestRelease} className="underline hover:text-white">
+            {DOWNLOAD_LINKS.version} release notes
+          </a>
         </div>
 
         {onTryWebPlayer && (

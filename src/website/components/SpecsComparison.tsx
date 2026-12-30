@@ -6,7 +6,7 @@ import { ScrollReveal } from '../hooks/useScrollAnimation';
 
 export const SpecsComparison: React.FC = () => {
   return (
-    <section className="py-24 px-4 sm:px-6 bg-[#0a071c] relative overflow-hidden border-t border-b border-white/[0.08]">
+    <section id="downloads" className="py-24 px-4 sm:px-6 bg-[#0a071c] relative overflow-hidden border-t border-b border-white/[0.08]">
       <div className="max-w-5xl mx-auto relative z-10">
         {/* Section Stamped Header */}
         <div className="flex flex-col items-center text-center mb-16">
@@ -20,7 +20,7 @@ export const SpecsComparison: React.FC = () => {
             MAC & WINDOWS NATIVE.
           </h2>
           <p className="mt-3 text-sm sm:text-base font-sans text-[#cbd5e1] max-w-xl">
-            Choose the download for your computer.
+            PixelTunes {DOWNLOAD_LINKS.version} Preview · Choose your download.
           </p>
         </div>
 
@@ -48,7 +48,7 @@ export const SpecsComparison: React.FC = () => {
                 <ul className="space-y-3 font-silkscreen text-[10px] text-[#cbd5e1] mb-8">
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
-                    <span>Native arm64 build for M1/M2/M3/M4 (plus x64 for Intel)</span>
+                    <span>Separate builds for Apple Silicon and Intel Macs</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
@@ -64,7 +64,7 @@ export const SpecsComparison: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#57f287] shrink-0 mt-0.5" />
-                    <span>Zero installation setup: unzip <code className="text-[#fec5db]">PixelTunes.app</code> to Applications</span>
+                    <span>Open the DMG and drag PixelTunes to Applications</span>
                   </li>
                 </ul>
               </div>
