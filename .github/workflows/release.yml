@@ -80,7 +80,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-15-intel
             asset: macos-arm64
             arch: arm64
           - os: macos-15-intel
@@ -135,6 +135,13 @@ jobs:
         run: |
           bundle="release/PixelTunes-darwin-$ARCH/PixelTunes.app"
           test -x "$bundle/Contents/PlugIns/PixelTunesWidgets.appex/Contents/MacOS/PixelTunesWidgets"
+          for binary in "$bundle/Contents/MacOS/PixelTunes" "$bundle/Contents/PlugIns/PixelTunesWidgets.appex/Contents/MacOS/PixelTunesWidgets" "$bundle/Contents/Frameworks/Electron Framework.framework/Electron Framework"; do
+            lipo -verify_arch "${ARCH/x64/x86_64}" "$binary"
+          done
+          if [[ -d "$bundle/Contents/XPCServices" ]]; then
+            lipo -verify_arch "${ARCH/x64/x86_64}" "$bundle/Contents/XPCServices/io.github.mxhi04.pixeltunes.auth.xpc/Contents/MacOS/PixelTunesAuth"
+            lipo -verify_arch "${ARCH/x64/x86_64}" "$bundle/Contents/Frameworks/Session.node"
+          fi
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "PixelTunes-$ASSET.zip"
           # Drag-to-install disk image: the app plus an /Applications shortcut.
