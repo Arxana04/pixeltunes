@@ -40,3 +40,15 @@ test('widget blocks restricted sessions, expired requests and unrelated phones',
     devices:async()=>[{...device,type:'Smartphone'}]})).toBe(false);
   expect(player.requests).toEqual([]);
 });
+
+test('widget starts the desktop instead of an active phone and drops changed tracks', async () => {
+  const phone = {...device, id:'phone', type:'Smartphone'};
+  const player = mock();
+  player.devices = async () => [phone, {...device,is_active:false}];
+  expect(await playWidgetTrack({...state, device:phone},player)).toBe(true);
+  expect(player.requests).toEqual(['launch',['desktop',{uris:['spotify:track:'+id],position_ms:31500}]]);
+  const changed = mock();
+  changed.valid = async () => !changed.requests.length;
+  expect(await playWidgetTrack({...state, device:undefined},changed)).toBe(false);
+  expect(changed.requests).toEqual(['launch']);
+});

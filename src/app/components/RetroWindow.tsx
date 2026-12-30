@@ -494,8 +494,12 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
                 const widgetPlay = () => playWidgetTrack(spotifyPlayback, {
                   launch: launchSpotifyInBackground,
                   devices: getDevices,
-                  valid: async () => Boolean(await window.electronAPI?.widgetWait?.(id,3)) &&
-                    (!currentState.current?.item || currentState.current.item.id === trackId),
+                  valid: async () => {
+                    if (!await window.electronAPI?.widgetWait?.(id,3)) return false;
+                    const latest = currentState.current;
+                    return !latest?.is_playing && !latest?.device?.is_private_session &&
+                      !latest?.device?.is_restricted && (latest?.item?.id ?? '') === trackId;
+                  },
                   start: async (deviceId, body) => (await spotifyRequest('PUT',
                     '/me/player/play?device_id=' + encodeURIComponent(deviceId), {body})).status,
                 });
