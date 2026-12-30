@@ -1,0 +1,29 @@
+name: Windows setup for v1.3.0
+on:
+  push:
+    branches: [windows-setup]
+    paths: ['native/windows/installer.*', '.github/workflows/windows-setup.yml']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and extract released player
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.3.0 -p PixelTunes-windows-x64.zip
+          if ((Get-FileHash PixelTunes-windows-x64.zip).Hash -ne '1d677ac2e17fc32ffc45006ba29e0abafcb2cf958b275a85928977b2c55060b0') { throw 'Unexpected release payload' }
+          Expand-Archive PixelTunes-windows-x64.zip release
+      - run: ./native/windows/installer.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Windows-Setup
+          path: PixelTunes-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0
