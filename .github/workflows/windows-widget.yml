@@ -1,7 +1,7 @@
 name: Windows tray and widget
 on:
   push:
-    branches: [widget-dev/recovery]
+    branches: [widget-dev/recovery, windows-integrated-setup]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,9 +1,5 @@
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted VM only' }
-# Microsoft requires Developer Mode to test a sideloaded widget provider.
-$key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
-New-Item $key -Force | Out-Null
-Write-Host 'Initial developer mode' (Get-ItemProperty $key).AllowDevelopmentWithoutDevLicense
-New-ItemProperty $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force
+Write-Host 'Developer mode' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense
 $pkg = 'Microsoft.WidgetsPlatformRuntime'
 Get-AppxPackage -AllUsers $pkg | Format-List Name,Status,InstallLocation
 if (!(Get-AppxPackage $pkg)) {

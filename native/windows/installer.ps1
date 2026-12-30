@@ -1,11 +1,19 @@
+param([switch]$BundleWidget, [switch]$CompileOnly)
 $ErrorActionPreference = 'Stop'
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-& $compiler /Qp "/DVersion=$version" native/windows/installer.iss
+$defines = @()
+if ($BundleWidget) {
+  $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+  & $tool.FullName verify /pa PixelTunes-windows-x64.msix
+  if ($LASTEXITCODE) { throw 'Refusing to embed untrusted MSIX' }
+  $defines += '/DBundleWidget'
+}
+& $compiler @defines /Qp "/DVersion=$version" native/windows/installer.iss
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+if ($CompileOnly -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
 
 function Invoke-Setup($file) {
   $proc = Start-Process $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktopicon' -Wait -PassThru

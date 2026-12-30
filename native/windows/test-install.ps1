@@ -17,7 +17,22 @@ try {
   Export-Certificate -Cert $cert -FilePath "$dir\test.cer" | Out-Null
   Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
   & $tools.FullName verify /pa $file
-  Add-AppxPackage -Path $file
+  if ($env:PIXELTUNES_CHECK_BOARD -eq '1') {
+    Expand-Archive PixelTunes-portable-x64.zip release
+    Copy-Item $file PixelTunes-windows-x64.msix -Force
+    & "$PSScriptRoot/installer.ps1" -BundleWidget -CompileOnly
+    Move-Item PixelTunes-Setup-x64.exe $dir
+    Remove-Item PixelTunes-windows-x64.msix
+    foreach ($pass in 1,2) {
+      $setup = Start-Process "$dir\PixelTunes-Setup-x64.exe" -WorkingDirectory $dir -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log" -Wait -PassThru
+      if ($setup.ExitCode) {
+        Get-Content "$dir\setup.log" -Tail 28
+        throw "Integrated setup failed: $($setup.ExitCode)"
+      }
+      if (Test-Path "$env:LOCALAPPDATA\Programs\PixelTunes\PixelTunes.exe") { throw 'Duplicate desktop player' }
+      Write-Host "Single EXE pass $pass complete"
+    }
+  } else { Add-AppxPackage -Path $file }
   $installed = Get-AppxPackage -Name $name
   if (!$installed -or $installed.Status -ne 'Ok') { throw 'Package registration failed' }
   $manifest = Get-AppxPackageManifest -Package $installed.PackageFullName
