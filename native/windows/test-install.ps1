@@ -18,15 +18,22 @@ try {
   Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
   & $tools.FullName verify /pa $file
   if ($env:PIXELTUNES_CHECK_BOARD -eq '1') {
+    # Hosted images may start in Developer Mode. Test normal package checks.
+    $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+    if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
+    New-ItemProperty $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 0 -Force | Out-Null
+    if ((Get-ItemProperty $key).AllowDevelopmentWithoutDevLicense -ne 0) { throw 'Developer Mode still enabled' }
+    Write-Host 'Developer Mode disabled for EXE installation'
     Expand-Archive PixelTunes-portable-x64.zip release
     Copy-Item $file PixelTunes-windows-x64.msix -Force
     & "$PSScriptRoot/installer.ps1" -BundleWidget -CompileOnly
-    Move-Item PixelTunes-Setup-x64.exe $dir
+    $isolated = New-Item -ItemType Directory "$dir\isolated"
+    Move-Item PixelTunes-Setup-x64.exe $isolated.FullName
     Remove-Item PixelTunes-windows-x64.msix
     foreach ($pass in 1,2) {
-      $setup = Start-Process "$dir\PixelTunes-Setup-x64.exe" -WorkingDirectory $dir -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log" -Wait -PassThru
+      $setup = Start-Process "$isolated\PixelTunes-Setup-x64.exe" -WorkingDirectory $isolated.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log" -Wait -PassThru
       if ($setup.ExitCode) {
-        Get-Content "$dir\setup.log" -Tail 28
+        Get-Content "$isolated\setup.log" -Tail 28
         throw "Integrated setup failed: $($setup.ExitCode)"
       }
       if (Test-Path "$env:LOCALAPPDATA\Programs\PixelTunes\PixelTunes.exe") { throw 'Duplicate desktop player' }

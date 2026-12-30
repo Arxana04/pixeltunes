@@ -63,7 +63,8 @@ var
 begin
   Result := '';
   if not UsePackage then Exit;
-  ExtractTemporaryFile('PixelTunes-windows-x64.msix');
+  if not FileExists(ExpandConstant('{tmp}\PixelTunes-windows-x64.msix')) then
+    ExtractTemporaryFile('PixelTunes-windows-x64.msix');
   Shell := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
   Cmd := '-NoProfile -NonInteractive -Command "' +
     '$ErrorActionPreference = ''Stop''; ' +

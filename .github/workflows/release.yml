@@ -160,9 +160,6 @@ jobs:
           $bundle = "release/PixelTunes-win32-$env:ARCH"
           if (!(Test-Path "$bundle/PixelTunes.exe")) { throw "Missing PixelTunes.exe" }
           Compress-Archive -Path $bundle -DestinationPath "PixelTunes-$env:ASSET.zip"
-      - name: Build and verify Windows installer
-        if: runner.os == 'Windows'
-        run: ./native/windows/installer.ps1
       - name: Build SignPath input
         if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
         env:
@@ -214,13 +211,22 @@ jobs:
           $env:MSIX_CERT_SHA1 = $cert.Thumbprint
           if (!$env:MSIX_CERT_SHA1) { throw 'Missing signing certificate' }
           ./native/windows/package.ps1
+      - name: Build and verify Windows installer after package signing
+        if: runner.os == 'Windows'
+        env:
+          INCLUDE_WIDGET: ${{ vars.SIGNPATH_ENABLED == 'true' || vars.NATIVE_WIDGET_RELEASE == 'true' }}
+        run: |
+          if ($env:INCLUDE_WIDGET -eq 'true') {
+            ./native/windows/installer.ps1 -BundleWidget
+          } else {
+            ./native/windows/installer.ps1
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
           path: |
             PixelTunes-${{ matrix.asset }}.zip
             PixelTunes-${{ matrix.asset }}.dmg
-            PixelTunes-${{ matrix.asset }}.msix
             PixelTunes-Setup-x64.exe
           if-no-files-found: error
           compression-level: 0
