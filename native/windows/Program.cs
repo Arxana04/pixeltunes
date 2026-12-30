@@ -85,7 +85,12 @@ sealed partial class Program : IWidgetProvider {
             body.Add(new {type="TextBlock", text=Clock(s.progressMs)+" / "+Clock(s.durationMs),
                 fontType="Monospace",size="Small",spacing="Small",isSubtle=true});
         }
-        return (JsonSerializer.Serialize(new {type="AdaptiveCard",version="1.5",body,actions}),
+        var card = new Dictionary<string,object> {
+            ["type"]="AdaptiveCard", ["version"]="1.5", ["body"]=body, ["actions"]=actions
+        };
+        if (!Closed(s) && s.source == "spotify" && s.canToggle && !s.isPlaying)
+            card["selectAction"] = Action("play","Play on Spotify");
+        return (JsonSerializer.Serialize(card),
             JsonSerializer.Serialize(new {title=string.IsNullOrEmpty(s?.title) ? "No track" : s.title,
                 artist=s?.artist ?? "", theme=theme["name"]}));
     }
@@ -105,6 +110,7 @@ sealed partial class Program : IWidgetProvider {
             var s = Read();
             if (Closed(s) || !Guid.TryParse(s.session, out _) || !(verb switch {
                 "next" => s.canNext, "previous" => s.canPrevious,
+                "play" => s.source == "spotify" && s.canToggle && !s.isPlaying,
                 "toggle" => s.canToggle && s.status != "disconnected",
                 "connect" => s.status == "disconnected", _ => false })) return;
             var stamp = lastStamp = Math.Max(lastStamp + 1,
@@ -148,6 +154,9 @@ sealed partial class Program : IWidgetProvider {
                 var card = Card(Read());
                 if (!card.template.Contains("toggle") || !card.template.Contains("next") ||
                     card.template.Contains("previous") || !card.data.Contains("Track")) throw new Exception("Invalid card");
+                var paused = Card(state with {isPlaying=false,status="paused"});
+                if (!paused.template.Contains("selectAction") || card.template.Contains("selectAction"))
+                    throw new Exception("Unexpected widget body action");
                 Queue("next"); Queue("toggle"); Queue("previous"); Queue("unknown");
                 var files = Directory.GetFiles(Path.Combine(Root,"commands"),"*.json").Order().ToArray();
                 if (files.Length!=2 || !File.ReadAllText(files[0]).Contains("next")) throw new Exception("Bad queue");

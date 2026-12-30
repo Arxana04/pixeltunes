@@ -76,7 +76,7 @@ private actor Transport {
 private func sendCommand(_ action: String) async throws {
     do {
         let (file,id) = try await Transport.shared.enqueue(action)
-        for attempt in 0..<62 {
+        for attempt in 0..<154 {
             try await Task.sleep(nanoseconds: attempt < 16 ? 25_000_000 : 100_000_000)
             if let data = try? Data(contentsOf:file),
                let ack = try? JSONDecoder().decode(Receipt.self, from:data), ack.id == id {
@@ -89,6 +89,15 @@ private func sendCommand(_ action: String) async throws {
     } catch {
         log.error("stage=intent action=\(action, privacy: .public) code=\((error as NSError).code)")
         throw error
+    }
+}
+
+struct WidgetPlayIntent: AppIntent {
+    static var title: LocalizedStringResource = "Play on Spotify"
+    static var isDiscoverable: Bool = false
+    func perform() async throws -> some IntentResult {
+        try await sendCommand("play")
+        return .result()
     }
 }
 
@@ -435,7 +444,13 @@ private struct Square: View {
             ZStack {
                 frameArt(u)
                 header(u).position(x:80*u,y:18*u)
-                info(u).position(x:80*u,y:60*u)
+                if spotify && !entry.stale && !playing && s?.canToggle == true {
+                    Button(intent:WidgetPlayIntent()) {
+                        info(u).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Play on Spotify").position(x:80*u,y:60*u)
+                } else {
+                    info(u).position(x:80*u,y:60*u)
+                }
                 progress(u).position(x:80*u,y:99*u)
                 controls(u).position(x:80*u,y:123*u)
                 footer(u).position(x:80*u,y:146*u)

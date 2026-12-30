@@ -7,11 +7,13 @@ import { PixelVisualizer } from './PixelVisualizer';
 import { PixelSpeakerIcon } from './PixelSpeakerIcon';
 import { PixelShuffleIcon, PixelRepeatIcon } from './PixelControlIcons';
 import { PixelMenuButton } from './PixelMenuButton';
+import { playWidgetTrack } from '../services/widgetPlayback';
 import { getSpotifyItemUrl } from '../services/spotifyLinks';
 import { RetroTheme } from '../../types/theme';
 import { PlayerScale, PlayerLayoutMode } from '../../types/scale';
 import { SpotifyPlaybackState } from '../../types/spotify';
 import {
+  getDevices, launchSpotifyInBackground, spotifyRequest,
   playSpotify,
   pauseSpotify,
   nextTrackSpotify,
@@ -474,21 +476,32 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       if (payload?.widgetRequest) {
         const id = payload.widgetRequest;
         const controls: Record<string, () => void | Promise<boolean>> = {
-          toggle: handleTogglePlay, next: handleNext, previous: handlePrev,
+          play: handleTogglePlay, toggle: handleTogglePlay, next: handleNext, previous: handlePrev,
           shuffle: handleToggleShuffle, repeat: handleCycleRepeat,
         };
         void (async () => {
           let ok = false;
           try {
             if (Object.prototype.hasOwnProperty.call(controls, action) && !restricted && !(offline && isSpotifyConnected)) {
-              if (!isSpotifyConnected) {
+              if (action === 'play' && (!isSpotifyConnected || isPlaying)) {
+                ok = isSpotifyConnected && isPlaying;
+              } else if (!isSpotifyConnected) {
                 await controls[action]();
                 ok = action !== 'toggle' || lofiEngine.getIsPlaying() !== isPlaying;
               } else {
                 const target = device?.id ?? undefined;
                 const repeat = repeatState === 'off' ? 'context' : repeatState === 'context' ? 'track' : 'off';
+                const widgetPlay = () => playWidgetTrack(spotifyPlayback, {
+                  launch: launchSpotifyInBackground,
+                  devices: getDevices,
+                  valid: async () => Boolean(await window.electronAPI?.widgetWait?.(id,3)) &&
+                    (!currentState.current?.item || currentState.current.item.id === trackId),
+                  start: async (deviceId, body) => (await spotifyRequest('PUT',
+                    '/me/player/play?device_id=' + encodeURIComponent(deviceId), {body})).status,
+                });
                 const methods: Record<string, () => Promise<boolean>> = {
-                  toggle: () => isPlaying ? pauseSpotify(target) : playSpotify(target,true,device?.is_active === true),
+                  play: widgetPlay,
+                  toggle: () => isPlaying ? pauseSpotify(target) : widgetPlay(),
                   previous: () => previousTrackSpotify(target),
                   next: () => nextTrackSpotify(target),
                   shuffle: () => toggleShuffleSpotify(!shuffleState,target),
@@ -503,7 +516,9 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
                     if (!await window.electronAPI?.widgetWait?.(id,3)) break;
                     const confirmed = currentState.current;
                     if (!confirmed) continue;
-                    ok = action === 'toggle' ? confirmed.is_playing !== isPlaying :
+                    ok = action === 'play' || (action === 'toggle' && !isPlaying)
+                      ? confirmed.is_playing && (!trackId || confirmed.item?.id === trackId)
+                      : action === 'toggle' ? !confirmed.is_playing :
                       action === 'shuffle' ? confirmed.shuffle_state !== shuffleState :
                       action === 'repeat' ? confirmed.repeat_state === repeat :
                       Boolean(confirmed.item && (confirmed.item.id !== trackId ||

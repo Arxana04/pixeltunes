@@ -105,15 +105,19 @@ export function createPlaybackReader() {
   let probeAfter = 0;
   let selected: SpotifyDevice | undefined;
   let fallback: SpotifyPlaybackState | null = null;
+  // Session-local only. Preserve the widget song if Spotify exits and returns 204.
+  let lastTrack: SpotifyPlaybackState | null = null;
   return async (): Promise<SpotifyPlaybackState | null> => {
     const state = await getPlaybackState();
     const current = state?.device;
     if (current?.is_restricted || current?.is_private_session) {
       probeAfter = 0;
       selected = undefined;
+      lastTrack = null;
       fallback = null;
       return state;
     }
+    if (state?.item) lastTrack = state;
     if (current?.is_active && current.id && state?.item) {
       selected = current;
       fallback = null;
@@ -135,7 +139,12 @@ export function createPlaybackReader() {
     }
     const device = current?.is_active && current.id ? current : selected ?? current;
     if (state?.item) fallback = null;
+    if (fallback?.item) lastTrack = fallback;
     const detail = state?.item ? state : fallback;
+    if (!detail && !state && lastTrack?.item) {
+      return { ...lastTrack, device: selected ? { ...selected, is_active: false } : undefined,
+        actions: undefined, is_playing: false, modesKnown: false };
+    }
     if (!device && !detail && !state) return null;
     return {
       ...state,

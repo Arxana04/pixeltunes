@@ -39,6 +39,7 @@ function snapshot(s, now = Date.now()) {
 function allowed(action, state) {
   if (!state) return false;
   if (action === 'connect') return state.status === 'disconnected';
+  if (action === 'play') return state.source === 'spotify' && state.canToggle && !state.isPlaying;
   if (action === 'toggle') return state.canToggle;
   if (!['next','previous','repeat','shuffle'].includes(action)) return false;
   return state['can'+action[0].toUpperCase()+action.slice(1)] === true;

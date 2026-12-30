@@ -183,7 +183,7 @@ export function App() {
   }, [connect, isElectron]);
 
   const readPlayback = useMemo(() =>
-    isSpotifyConnected && window.electronAPI?.nativePlatform === 'darwin'
+    isSpotifyConnected && window.electronAPI?.nativePlatform
       ? createPlaybackReader() : getPlaybackState, [isSpotifyConnected]);
   const pollSpotify = useCallback(() => {
     if (!isSpotifyConnected) return Promise.resolve();

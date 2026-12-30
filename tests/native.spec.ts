@@ -79,3 +79,11 @@ test('idle and paused Spotify sessions retain supported widget controls', () => 
       expect(allowed(action,snapshot({...sample,...state}))).toBe(false);
   }
 });
+
+test('widget body plays only eligible paused Spotify snapshots', () => {
+  expect(allowed('play', snapshot({...sample, isPlaying:false}))).toBe(true);
+  for (const changes of [{isPlaying:true}, {offline:true}, {restricted:true},
+    {isSpotifyConnected:false}, {disallows:{resuming:true}}]) {
+    expect(allowed('play', snapshot({...sample, isPlaying:false, ...changes}))).toBe(false);
+  }
+});

@@ -231,7 +231,17 @@ function performPkceTokenRefresh(rejectedToken) {
   return promise;
 }
 
+let spotifyLaunch;
 function launchSpotifyInBackground(callback) {
+  if (!spotifyLaunch) {
+    spotifyLaunch = new Promise(startSpotifyHidden);
+    spotifyLaunch.finally(() => {
+      setTimeout(() => { spotifyLaunch = undefined; }, 5000).unref();
+    });
+  }
+  spotifyLaunch.then(callback, () => callback(false));
+}
+function startSpotifyHidden(callback) {
   const cb = typeof callback === 'function' ? callback : () => { };
   if (process.env.PIXELTUNES_SKIP_SPOTIFY_LAUNCH === '1') return cb(false);
   const { exec, execFile, spawn } = require('child_process');
@@ -243,8 +253,10 @@ function launchSpotifyInBackground(callback) {
       execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], (launchError) => cb(!launchError));
     });
   } else if (process.platform === 'win32') {
-    exec('start "" /min "spotify:"', (error) => {
-      cb(!error);
+    execFile('tasklist.exe', ['/FI', 'IMAGENAME eq Spotify.exe', '/NH'], { windowsHide:true }, (err, output) => {
+      if (err || isQuitting) return cb(false);
+      if (/spotify[.]exe/i.test(output)) return cb(true);
+      exec('start "" /min "spotify:"', { windowsHide:true }, error => cb(!error));
     });
   } else if (process.platform === 'linux') {
     const child = spawn('spotify', ['--minimized'], { detached: true, stdio: 'ignore' });
@@ -1178,7 +1190,7 @@ function nativeCommand(action, id) {
       widgetRequests.delete(id);
       resolve(ok);
     };
-    const timer = setTimeout(() => finish(false), 8000);
+    const timer = setTimeout(() => finish(false), 13500);
     widgetRequests.set(id, finish);
     forwardAction(action, {widgetRequest:id});
   });
